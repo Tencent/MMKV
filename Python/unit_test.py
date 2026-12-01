@@ -177,6 +177,12 @@ def test_bytes(kv):
     value = kv.getBytes(KeyNotExist, default_value)
     assert value == default_value
 
+    assert kv.set(b'', 'EmptyBytes')
+    assert 'EmptyBytes' in kv
+    assert kv.getBytes('EmptyBytes', default_value) == b''
+    kv.remove('EmptyBytes')
+    assert kv.getBytes('EmptyBytes', default_value) == default_value
+
     print('test bytes: passed')
 
 
