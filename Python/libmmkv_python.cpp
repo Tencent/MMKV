@@ -356,8 +356,8 @@ PYBIND11_MODULE(mmkv, m) {
     clsMMKV.def(
         "getBytes",
         [](MMKV &kv, const string &key, const py::bytes &defaultValue) {
-            MMBuffer result = kv.getBytes(key);
-            if (result.length() > 0) {
+            MMBuffer result;
+            if (kv.getBytes(key, result)) {
                 return py::bytes((const char *) result.getPtr(), result.length());
             }
             return defaultValue;
