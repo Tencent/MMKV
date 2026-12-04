@@ -5,8 +5,8 @@ version: 2.4.3
 homepage: https://github.com/Tencent/mmkv
 
 environment:
-  sdk: '>=2.17.0 <4.0.0'
-  flutter: ">=3.0.0"
+  sdk: ^3.11.0
+  flutter: ">=3.41.0"
 
 dependencies:
   flutter:

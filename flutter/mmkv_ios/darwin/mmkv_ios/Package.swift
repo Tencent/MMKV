@@ -23,12 +23,15 @@ let package = Package(
     ],
     dependencies: [
         mmkvDependency,
+        // Flutter provides its framework as a Swift package from 3.41 on.
+        .package(name: "FlutterFramework", path: "../FlutterFramework"),
     ],
     targets: [
         .target(
             name: "mmkv_ios",
             dependencies: [
                 .product(name: "MMKV", package: "MMKV"),
+                .product(name: "FlutterFramework", package: "FlutterFramework"),
             ],
             cSettings: [
                 .headerSearchPath("include/mmkv_ios"),
