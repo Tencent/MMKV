@@ -491,8 +491,15 @@ std::vector<std::string> MMKV::allKeys(bool filterExpire) {
     @autoreleasepool {
         auto arrKeys = allKeysObjC(filterExpire);
         std::vector<std::string> vec;
-        for (NSString* str in arrKeys) {
-            vec.push_back(str.UTF8String);
+        vec.reserve(arrKeys.count);
+        for (NSString *str in arrKeys) {
+            // 不能写成 std::string(str.UTF8String)：那是按 C 字符串构造，key 里内嵌的 NUL 会把后面的字节截断。
+            NSData *utf8Data = [str dataUsingEncoding:NSUTF8StringEncoding];
+            if (utf8Data) {
+                vec.emplace_back(static_cast<const char *>(utf8Data.bytes), utf8Data.length);
+            } else {
+                vec.emplace_back();
+            }
         }
         return vec;
     }
