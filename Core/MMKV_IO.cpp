@@ -553,7 +553,7 @@ static pair<MMBuffer, size_t> prepareEncode(MMKVVector &&vec) {
 // since we use append mode, when -[setData: forKey:] many times, space may not be enough
 // try a full rewrite to make space
 bool MMKV::ensureMemorySize(size_t newSize) {
-    if (!isFileValid()) {
+    if (!isFileValid() || !m_output) {
         MMKVWarning("[%s] file not valid", m_mmapID.c_str());
         return false;
     }
@@ -603,6 +603,19 @@ bool MMKV::checkSizeLimit(size_t size, const MMBuffer &keyData, uint32_t originK
     return true;
 }
 
+void MMKV::syncOutputAfterTruncateFailure() {
+    delete m_output;
+    m_output = nullptr;
+    if (m_file->isFileValid()) {
+        auto ptr = (uint8_t *) m_file->getMemory();
+        auto fileSize = m_file->getFileSize();
+        if (ptr && fileSize >= Fixed32Size && m_actualSize <= fileSize - Fixed32Size) {
+            m_output = new CodedOutputData(ptr + Fixed32Size, fileSize - Fixed32Size);
+            m_output->seek(m_actualSize);
+        }
+    }
+}
+
 // try a full rewrite to make space
 bool MMKV::expandAndWriteBack(size_t newSize, std::pair<mmkv::MMBuffer, size_t> preparedData, bool needSync) {
     auto fileSize = m_file->getFileSize();
@@ -638,6 +651,7 @@ bool MMKV::expandAndWriteBack(size_t newSize, std::pair<mmkv::MMBuffer, size_t> 
         // if we can't extend size, rollback to old state
         // this is a good place to mock enlarging file failure
         if (!m_file->truncate(fileSize)) {
+            syncOutputAfterTruncateFailure();
             return false;
         }
 
@@ -1150,7 +1164,7 @@ KVHolderRet_t MMKV::doOverrideDataWithKey(const MMBuffer &data,
 }
 
 bool MMKV::checkSizeForOverride(size_t size) {
-    if (!isFileValid()) {
+    if (!isFileValid() || !m_output) {
         MMKVWarning("[%s] file not valid", m_mmapID.c_str());
         return false;
     }
@@ -1647,6 +1661,7 @@ void MMKV::trim() {
     MMKVInfo("trimming %s from %zu to %zu, actualSize %zu", m_mmapID.c_str(), oldSize, fileSize, m_actualSize);
 
     if (!m_file->truncate(fileSize)) {
+        syncOutputAfterTruncateFailure();
         return;
     }
     fileSize = m_file->getFileSize();
