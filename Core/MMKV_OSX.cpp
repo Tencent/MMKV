@@ -413,7 +413,13 @@ NSObject *MMKV::getObject(MMKVKey_t key, Class cls) {
         } else {
             if ([cls conformsToProtocol:@protocol(NSCoding)]) {
                 auto tmp = [NSData dataWithBytesNoCopy:data.getPtr() length:data.length() freeWhenDone:NO];
-                return unSecureUnArchiveObjectWithData(tmp);
+                id result = unSecureUnArchiveObjectWithData(tmp);
+                if (result && ![result isKindOfClass:cls]) {
+                    MMKVError("decoded object of class %@ does not match requested class %@",
+                              NSStringFromClass([result class]), NSStringFromClass(cls));
+                    return nil;
+                }
+                return result;
             }
         }
     }
