@@ -24,8 +24,8 @@
  * Must be destroy manually {@link MMKV.destroyNativeBuffer()}.
  */
 export class NativeBuffer {
-  public pointer: bigint;
-  public size: number;
+  public readonly pointer: bigint;
+  public readonly size: number;
 
   constructor(ptr: bigint, length: number) {
     this.pointer = ptr;
