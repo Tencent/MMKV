@@ -100,6 +100,10 @@ static android_LogPriority MMKVLogLevelDesc(MMKVLogLevel level) {
     }
 }
 
+void mmkv::logToAndroid(MMKVLogLevel level, const char *file, int line, const char *function, MMKVLog_t message) {
+    __android_log_print(MMKVLogLevelDesc(level), APP_NAME, "<%s:%d::%s> %s", file, line, function, message.c_str());
+}
+
 void _MMKVLogWithLevel(MMKVLogLevel level, const char *filename, const char *func, int line, const char *format, ...) {
     if (level >= g_currentLogLevel) {
         string message;
@@ -124,11 +128,14 @@ void _MMKVLogWithLevel(MMKVLogLevel level, const char *filename, const char *fun
         if (g_handler) {
             g_handler->mmkvLog(level, filename, line, func, message);
         } else {
-            auto desc = MMKVLogLevelDesc(level);
-            __android_log_print(desc, APP_NAME, "<%s:%d::%s> %s", filename, line, func, message.c_str());
+            mmkv::logToAndroid(level, filename, line, func, message);
         }
     }
 }
 #    endif // MMKV_ANDROID
 
+#else // ENABLE_MMKV_LOG
+#    if defined(MMKV_ANDROID) && !defined(MMKV_OHOS)
+void mmkv::logToAndroid(MMKVLogLevel, const char *, int, const char *, MMKVLog_t) {}
+#    endif
 #endif // ENABLE_MMKV_LOG
