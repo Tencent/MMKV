@@ -23,6 +23,10 @@ cmake_minimum_required(VERSION 3.10.0)
 
 project(mmkv)
 
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "MMKV Go binding requires a 64-bit architecture (32-bit is not supported since v2.0.0).")
+endif()
+
 IF(APPLE)
     add_compile_definitions(FORCE_POSIX)
 ENDIF()

@@ -1,6 +1,8 @@
 # MMKV——基于 mmap 的高性能通用 key-value 组件
 MMKV 是基于 mmap 内存映射的 key-value 组件，底层序列化/反序列化使用 protobuf 实现，性能高，稳定性强。从 2015 年中至今在微信上使用，其性能和稳定性经过了时间的验证。目前已支持 Android / iOS / macOS / Windows / POSIX / HarmonyOS NEXT，并提供实验性的 Kotlin Multiplatform 支持。
 
+> 从 v2.0.0 起，MMKV 在所有平台上均**仅支持 64 位架构**（不再支持 32 位架构；如有 32 位需求，请使用 v1.3.x LTS 版本）。
+
 ## Kotlin Multiplatform 指南
 
 v2.4.3 的 Kotlin Multiplatform 包为实验性功能，目前支持 Android 与 iOS；

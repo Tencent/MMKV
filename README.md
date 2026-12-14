@@ -7,6 +7,8 @@
 
 MMKV is an **efficient**, **small**, **easy-to-use** mobile key-value storage framework used in the WeChat application. It's currently available on **Android**, **iOS/macOS**, **Windows**, **POSIX** and **HarmonyOS NEXT**, with experimental **Kotlin Multiplatform** support.
 
+> Starting from v2.0.0, MMKV only supports **64-bit architectures** across all platforms (32-bit is no longer supported; if you need 32-bit support, use the v1.3.x LTS series).
+
 # MMKV for Kotlin Multiplatform
 
 The v2.4.3 Kotlin Multiplatform package is experimental and currently targets

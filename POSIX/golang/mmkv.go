@@ -18,7 +18,11 @@
  * limitations under the License.
  */
 
+//go:build amd64 || arm64 || ppc64 || ppc64le || mips64 || mips64le || s390x || riscv64 || loong64
+// +build amd64 arm64 ppc64 ppc64le mips64 mips64le s390x riscv64 loong64
+
 // MMKV is a cross-platform key-value storage framework developed by WeChat.
+// MMKV for Go requires a 64-bit architecture (32-bit is not supported since v2.0.0).
 package mmkv
 
 // #cgo CXXFLAGS: -D CGO -D FORCE_POSIX -I ${SRCDIR}/../../Core -std=c++17
@@ -681,6 +685,9 @@ func (kv ctorMMKV) RemoveKey(key string) {
 }
 
 func (kv ctorMMKV) RemoveKeys(keys []string) {
+	if len(keys) == 0 {
+		return
+	}
 	keyArray := (*C.struct_GoStringWrap)(unsafe.Pointer(&keys[0]))
 	C.removeValuesForKeys(unsafe.Pointer(kv), keyArray, C.uint64_t(len(keys)))
 }

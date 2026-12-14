@@ -29,6 +29,8 @@
 using namespace mmkv;
 using namespace std;
 
+static_assert(sizeof(void *) == 8, "MMKV Go binding requires a 64-bit architecture (32-bit is not supported since v2.0.0).");
+
 #    ifdef MMKV_EXPORT
 #        undef MMKV_EXPORT
 #    endif
