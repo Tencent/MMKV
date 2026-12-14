@@ -1425,7 +1425,15 @@ bool MMKV::backupOneToDirectory(const string &mmapID, const MMKVPath_t &dstDir, 
         return true;
     }
     mkPath(dstDir);
-    auto dstPath = mappedKVPathWithID(mmapID, &dstDir);
+    auto realDstDir = absolutePath(dstDir);
+    if (realDstDir.size() > 1 && realDstDir.ends_with(MMKV_PATH_SLASH)) {
+        realDstDir.erase(realDstDir.size() - 1);
+    }
+#ifdef MMKV_ANDROID
+    auto dstPath = mappedKVPathWithID(mmapID, &realDstDir, MMKV_MULTI_PROCESS, true);
+#else
+    auto dstPath = mappedKVPathWithID(mmapID, &realDstDir, true);
+#endif
     auto ns = nameSpace(*rootPath);
     rootPath = &ns.getRootDir();
     string  mmapKey = mmapedKVKey(mmapID, rootPath, true);

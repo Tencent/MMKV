@@ -1451,6 +1451,99 @@ void testRestoreSpecialSymlinkNoSelfTruncate(const string &rootDir) {
     printf("test restore special symlink no self-truncate: passed\n");
 }
 
+void testBackupDestinationSymlinkSafety(const string &rootDir) {
+    const string srcRoot = rootDir + "/bkp-src";
+    const string dstRoot = rootDir + "/bkp-dst";
+    const string dstLink = rootDir + "/bkp-dst-link";
+    const string outsideFile = rootDir + "/outside-sentinel.txt";
+    std::filesystem::remove_all(srcRoot);
+    std::filesystem::remove_all(dstRoot);
+    std::filesystem::remove_all(dstLink);
+    std::filesystem::remove(outsideFile);
+    assert(mkPath(srcRoot));
+    assert(mkPath(dstRoot));
+
+    auto src = MMKV::mmkvWithID("my_backup_id", MMKV_SINGLE_PROCESS, nullptr, &srcRoot);
+    assert(src);
+    bool setSrc = src->set("secret_val", "k");
+    assert(setSrc);
+    src->sync(MMKV_SYNC);
+    src->close();
+
+    const string sentinelText = "ORIGINAL_SENTINEL";
+    {
+        FILE *fp = fopen(outsideFile.c_str(), "wb");
+        assert(fp);
+        auto written = fwrite(sentinelText.data(), 1, sentinelText.size(), fp);
+        assert(written == sentinelText.size());
+        fclose(fp);
+    }
+
+    const string dstDataPath = dstRoot + "/my_backup_id";
+    int linkRet = symlink(outsideFile.c_str(), dstDataPath.c_str());
+    assert(linkRet == 0);
+
+    bool bkpOk = MMKV::backupOneToDirectory("my_backup_id", dstRoot, &srcRoot);
+    assert(bkpOk);
+
+    // Sentinel outside dstRoot must remain untouched, and dstDataPath is no longer a symlink
+    {
+        FILE *fp = fopen(outsideFile.c_str(), "rb");
+        assert(fp);
+        char buf[64] = {};
+        auto n = fread(buf, 1, sizeof(buf), fp);
+        fclose(fp);
+        assert(string(buf, n) == sentinelText);
+    }
+    assert(!std::filesystem::is_symlink(dstDataPath));
+
+    auto backedUp = MMKV::mmkvWithID("my_backup_id", MMKV_SINGLE_PROCESS, nullptr, &dstRoot);
+    string val;
+    bool gotBacked = backedUp && backedUp->getString("k", val);
+    assert(gotBacked && val == "secret_val");
+    backedUp->close();
+
+    // Parent symlink dstLink -> dstRoot must continue to work intentionally
+    int parentLinkRet = symlink(dstRoot.c_str(), dstLink.c_str());
+    assert(parentLinkRet == 0);
+    src = MMKV::mmkvWithID("my_backup_id", MMKV_SINGLE_PROCESS, nullptr, &srcRoot);
+    assert(src);
+    setSrc = src->set("secret_val_2", "k");
+    assert(setSrc);
+    src->sync(MMKV_SYNC);
+    src->close();
+    bkpOk = MMKV::backupOneToDirectory("my_backup_id", dstLink, &srcRoot);
+    assert(bkpOk);
+    backedUp = MMKV::mmkvWithID("my_backup_id", MMKV_SINGLE_PROCESS, nullptr, &dstRoot);
+    gotBacked = backedUp && backedUp->getString("k", val);
+    assert(gotBacked && val == "secret_val_2");
+    backedUp->close();
+
+    // walkInDir must follow valid file symlinks and ignore broken symlinks
+    const string validLink = dstRoot + "/valid_link";
+    const string brokenLink = dstRoot + "/broken_link";
+    int vRet = symlink(outsideFile.c_str(), validLink.c_str());
+    int bRet = symlink((rootDir + "/nonexistent_target").c_str(), brokenLink.c_str());
+    assert(vRet == 0 && bRet == 0);
+    bool sawValidLink = false;
+    bool sawBrokenLink = false;
+    walkInDir(dstRoot, WalkFile, [&](const MMKVPath_t &path, WalkType) {
+        if (path == validLink) {
+            sawValidLink = true;
+        } else if (path == brokenLink) {
+            sawBrokenLink = true;
+        }
+    });
+    assert(sawValidLink);
+    assert(!sawBrokenLink);
+
+    std::filesystem::remove_all(srcRoot);
+    std::filesystem::remove_all(dstRoot);
+    std::filesystem::remove_all(dstLink);
+    std::filesystem::remove(outsideFile);
+    printf("test backup destination symlink safety: passed\n");
+}
+
 void testRemove(MMKV *mmkv) {
     auto ret = mmkv->set(true, "bool_1");
     ret &= mmkv->set(numeric_limits<int32_t>::max(), "int_1");
@@ -1557,4 +1650,5 @@ int main(int argc, char *argv[]) {
     testReadOnlyDoesNotDeleteCorruptedFile(rootDir);
     testRestoreAllNonCanonicalRoot(rootDir);
     testRestoreSpecialSymlinkNoSelfTruncate(rootDir);
+    testBackupDestinationSymlinkSafety(rootDir);
 }

@@ -106,6 +106,10 @@ bool copyFile(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
     }
 
     MMKVInfo("rename fail, try copy file content instead.");
+    std::error_code ec;
+    if (fs::is_symlink(fs::path(dstPath), ec) && !ec) {
+        deleteFile(dstPath);
+    }
     auto ret = copyFileContent(tmpFile.UTF8String, dstPath);
 
     unlink(tmpFile.UTF8String);

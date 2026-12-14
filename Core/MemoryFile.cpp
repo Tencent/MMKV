@@ -614,6 +614,10 @@ bool copyFile(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
         renamed = tryAtomicRename(tmpPath, dstPath);
         if (!renamed) {
             MMKVInfo("rename fail, try copy file content instead.");
+            std::error_code ec;
+            if (fs::is_symlink(fs::path(dstPath), ec) && !ec) {
+                deleteFile(dstPath);
+            }
             if (copyFileContent(tmpPath, dstPath)) {
                 renamed = true;
                 ::unlink(tmpPath.c_str());
@@ -670,11 +674,32 @@ void walkInDir(const MMKVPath_t &dirPath, WalkType type, const function<void(con
     const auto folderPathLength = childPath.size();
 
     while (auto child = readdir(dir)) {
-        if ((child->d_type & DT_REG) && (type & WalkFile)) {
+        bool isRegular = (child->d_type == DT_REG);
+        bool isDirectory = (child->d_type == DT_DIR);
+        if ((child->d_type == DT_UNKNOWN || child->d_type == DT_LNK) &&
+            (strcmp(child->d_name, ".") != 0 && strcmp(child->d_name, "..") != 0)) {
+            childPath.resize(folderPathLength);
+            childPath.append(child->d_name);
+            struct stat st = {};
+            if (child->d_type == DT_UNKNOWN) {
+                if (::lstat(childPath.c_str(), &st) == 0) {
+                    if (S_ISREG(st.st_mode)) {
+                        isRegular = true;
+                    } else if (S_ISDIR(st.st_mode)) {
+                        isDirectory = true;
+                    } else if (S_ISLNK(st.st_mode) && ::stat(childPath.c_str(), &st) == 0) {
+                        isRegular = S_ISREG(st.st_mode);
+                    }
+                }
+            } else if (::stat(childPath.c_str(), &st) == 0) {
+                isRegular = S_ISREG(st.st_mode);
+            }
+        }
+        if (isRegular && (type & WalkFile)) {
             childPath.resize(folderPathLength);
             childPath.append(child->d_name);
             walker(childPath, WalkFile);
-        } else if ((child->d_type & DT_DIR) && (type & WalkFolder)) {
+        } else if (isDirectory && (type & WalkFolder)) {
 #if defined(_DIRENT_HAVE_D_NAMLEN) || defined(__APPLE__)
             if ((child->d_namlen == 1 && child->d_name[0] == '.') ||
                 (child->d_namlen == 2 && child->d_name[0] == '.' && child->d_name[1] == '.')) {
