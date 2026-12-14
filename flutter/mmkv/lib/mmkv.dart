@@ -152,6 +152,8 @@ class NameSpace {
   /// * If you want a per-user mmkv, you could merge user-id within [mmapID].
   /// * You can get a multi-process MMKV instance by passing [MMKVMode.MULTI_PROCESS_MODE].
   /// * You can encrypt with [cryptKey], which limits to 16 bytes at most.
+  /// * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+  ///   not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
   MMKV mmkv(String mmapID, {MMKVMode mode = MMKVMode.SINGLE_PROCESS_MODE, String? cryptKey, bool aes256 = false, int expectedCapacity = 0
     , bool readOnly = false, bool? enableKeyExpire, int expiredInSeconds = 0, bool enableCompareBeforeSet = false, MMKVRecoverStrategic? recover
     , int itemSizeLimit = 0}) {
@@ -295,6 +297,8 @@ class MMKV {
   /// * If you want a per-user mmkv, you could merge user-id within [mmapID].
   /// * You can get a multi-process MMKV instance by passing [MMKVMode.MULTI_PROCESS_MODE].
   /// * You can encrypt with [cryptKey], which limits to 16 bytes at most.
+  /// * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+  ///   not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
   /// * You can customize the [rootDir] of the file.
   MMKV(String mmapID, {MMKVMode mode = MMKVMode.SINGLE_PROCESS_MODE, String? cryptKey, bool aes256 = false, String? rootDir, int expectedCapacity = 0
     , bool readOnly = false, bool? enableKeyExpire, int expiredInSeconds = 0, bool enableCompareBeforeSet = false, MMKVRecoverStrategic? recover
@@ -520,6 +524,8 @@ class MMKV {
   /// * The [cryptKey] is 16 bytes limited.
   /// * You can transfer a plain-text MMKV into encrypted by setting an non-null, non-empty [cryptKey].
   /// * Or vice versa by passing [cryptKey] with null.
+  /// * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+  ///   not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
   /// See also [checkReSetCryptKey()].
   bool reKey(String? cryptKey, {bool aes256 = false}) {
     if (cryptKey != null && cryptKey.isNotEmpty) {

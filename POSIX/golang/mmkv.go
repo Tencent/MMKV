@@ -138,6 +138,10 @@ type Config struct {
 	ItemSizeLimit          uint32
 }
 
+// EncryptionConfig configures AES-CFB encryption for an MMKV instance.
+//
+// Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+// not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
 type EncryptionConfig struct {
 	Key    []byte
 	AES256 bool
@@ -291,9 +295,12 @@ type MMKV interface {
 	Close()
 
 	/* ReKey Change encryption key for the MMKV instance.
-	 * The cryptKey is 16 bytes limited.
+	 * The cryptKey is 16 bytes limited (or 32 bytes when aes256 is true).
 	 * You can transfer a plain-text MMKV into encrypted by setting an non-null, non-empty cryptKey.
 	 * Or vice versa by passing cryptKey with null. See also checkReSetCryptKey().
+	 *
+	 * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+	 * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
 	 */
 	ReKey(newKey string, aes256 bool) bool
 

@@ -74,6 +74,8 @@ struct MMKVConfig {
 
 #ifndef MMKV_DISABLE_CRYPT
     bool aes256 = false; // using AES-256 key length
+    // Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+    // not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
     const std::string *cryptKey = nullptr;
 #endif
 
@@ -314,7 +316,9 @@ public:
 
     // mmapID: any unique ID (com.tencent.xin.pay, etc.)
     // if you want a per-user mmkv, you could merge user-id within mmapID
-    // cryptKey: 16 bytes at most
+    // cryptKey: 16 bytes at most (32 bytes at most when aes256 is true)
+    // Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+    // not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
     static MMKV *mmkvWithID(const std::string &mmapID,
                             MMKVMode mode = MMKV_SINGLE_PROCESS,
                             const std::string *cryptKey = nullptr,
@@ -367,6 +371,8 @@ public:
 
     // transform plain text into encrypted text, or vice versa with empty cryptKey
     // you can change existing crypt key with different cryptKey
+    // Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+    // not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
     bool reKey(const std::string &cryptKey, bool aes256 = false);
 
     // just reset cryptKey (will not encrypt or decrypt anything)

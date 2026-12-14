@@ -452,6 +452,9 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
 
     /**
      * Create an MMKV instance in customize process mode, with an encryption key.
+     * <p>
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      *
      * @param mmapID   The unique ID of the MMKV instance.
      * @param mode     The process mode of the MMKV instance, defaults to {@link #SINGLE_PROCESS_MODE}.
@@ -747,6 +750,9 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
 
     /**
      * Create the default MMKV instance in customize process mode, with an encryption key.
+     * <p>
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      *
      * @param mode     The process mode of the MMKV instance, defaults to {@link #SINGLE_PROCESS_MODE}.
      * @param cryptKey The encryption key of the MMKV instance (no more than 16 bytes).
@@ -864,6 +870,9 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
     /**
      * Transform plain text into encrypted text, or vice versa by passing a null encryption key.
      * You can also change existing crypt key with a different cryptKey.
+     * <p>
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      *
      * @param cryptKey The new encryption key (no more than 16 bytes).
      * @return True if success, otherwise False.
@@ -875,6 +884,9 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
     /**
      * Transform plain text into encrypted text, or vice versa by passing a null encryption key.
      * You can also change existing crypt key with a different cryptKey.
+     * <p>
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      *
      * @param cryptKey The new encryption key (no more than 32 bytes).
      * @param aes256 Use AES 256 key length

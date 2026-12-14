@@ -48,7 +48,9 @@ typedef void *MMKVHandle_t;
 typedef struct {
     int32_t mode;                   /* MMKVMode bitmask */
 
-    const char *cryptKey;           /* NULL = no encryption */
+    /* NULL = no encryption. Note: Encryption (AES-CFB) only protects against unauthorized data reading
+       (confidentiality), not against intentional tampering, corruption, or rollback by someone with write access. */
+    const char *cryptKey;
     bool aes256;                    /* use AES-256 key length */
 
     const char *rootPath;           /* UTF-8; NULL = default root */
@@ -156,7 +158,9 @@ MMKV_CBRIDGE_API int32_t mmkv_write_value_to_buffer(MMKVHandle_t handle, const c
 
 /* ── Encryption ────────────────────────────────────────────────────── */
 
-/* Transform plain text into encrypted text, or vice versa by passing NULL/empty cryptKey. */
+/* Transform plain text into encrypted text, or vice versa by passing NULL/empty cryptKey.
+   Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+   not against intentional tampering, corruption, or rollback by someone with write access to the storage files. */
 MMKV_CBRIDGE_API bool mmkv_rekey(MMKVHandle_t handle, const char *cryptKey, bool aes256);
 /* Returns malloc'd crypt key bytes — caller must call mmkv_free(). *lengthPtr receives size. */
 MMKV_CBRIDGE_API void *mmkv_crypt_key(MMKVHandle_t handle, uint32_t *lengthPtr);

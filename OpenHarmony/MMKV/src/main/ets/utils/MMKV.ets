@@ -142,6 +142,8 @@ export class MMKV {
 
     /**
      * Create the default MMKV instance in customize process mode, with an encryption key.
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      * @param mode The process mode of the MMKV instance, defaults to {@link MMKV.SINGLE_PROCESS_MODE}.
      * @param cryptKey The encryption key of the MMKV instance (no more than 16 bytes).
      * @returns The default MMKV instance.
@@ -172,6 +174,8 @@ export class MMKV {
 
     /**
      * Create an MMKV instance.
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      * @param mmapID The unique ID of the MMKV instance.
      * @param mode The process mode of the MMKV instance, defaults to {@link MMKV.SINGLE_PROCESS_MODE}.
      * @param cryptKey The encryption key of the MMKV instance (no more than 16 bytes).
@@ -742,6 +746,8 @@ export class MMKV {
     /**
      * Transform plain text into encrypted text, or vice versa by passing a null encryption key.
      * You can also change existing crypt key with a different cryptKey.
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      *
      * @param cryptKey The new encryption key (no more than 16 bytes).
      * @return true if success, otherwise false.

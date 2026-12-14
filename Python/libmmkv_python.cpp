@@ -149,6 +149,7 @@ PYBIND11_MODULE(mmkv, m) {
                 "  mmapID: all instances of the same mmapID share the same data and file storage\n"
                 "  mode: pass MMKVMode.MultiProcess for a multi-process MMKV\n"
                 "  cryptKey: pass a non-empty string for an encrypted MMKV, 32 bytes at most\n"
+                "            (encryption only protects confidentiality, not tampering or rollback with file write access)\n"
                 "  expectedCapacity: the file size you expected when opening or creating file\n"
                 "  aes256: use AES 256 key length\n"
                 "  enableKeyExpire: enable auto key expiration\n"
@@ -205,6 +206,7 @@ PYBIND11_MODULE(mmkv, m) {
                 "  mmapID: all instances of the same mmapID share the same data and file storage\n"
                 "  mode: pass MMKVMode.MultiProcess for a multi-process MMKV\n"
                 "  cryptKey: pass a non-empty string for an encrypted MMKV, 32 bytes at most\n"
+                "            (encryption only protects confidentiality, not tampering or rollback with file write access)\n"
                 "  rootDir: custom root directory\n"
                 "  expectedCapacity: the file size you expected when opening or creating file\n"
                 "  aes256: use AES 256 key length\n"
@@ -249,6 +251,7 @@ PYBIND11_MODULE(mmkv, m) {
         "Parameters:\n"
         "  mode: pass MMKVMode.MultiProcess for a multi-process MMKV\n"
         "  cryptKey: pass a non-empty string for an encrypted MMKV, 32 bytes at most\n"
+        "            (encryption only protects confidentiality, not tampering or rollback with file write access)\n"
         "  aes256: use AES 256 key length\n"
         "  expectedCapacity: the file size you expected when opening or creating file\n"
         "  enableKeyExpire: enable auto key expiration\n"
@@ -272,6 +275,8 @@ PYBIND11_MODULE(mmkv, m) {
     clsMMKV.def("cryptKey", &MMKV::cryptKey);
     clsMMKV.def("reKey", &MMKV::reKey,
                 "transform plain text into encrypted text, or vice versa with an empty cryptKey\n"
+                "Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),\n"
+                "not against intentional tampering, corruption, or rollback by someone with write access.\n"
                 "Parameters:\n"
                 "  newCryptKey: 32 bytes at most\n"
                 "  aes256: use AES 256 key length",
