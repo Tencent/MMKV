@@ -153,13 +153,13 @@ bool isDiskOfMMAPFileCorrupted(MemoryFile *file, bool &needReportReadFail) {
     auto oldPos = lseek(fd, 0, SEEK_CUR);
     lseek(fd, 0, SEEK_SET);
     auto size = read(fd, &info, sizeof(info));
-    auto err = errno;
+    auto err = (size < 0) ? errno : 0;
     lseek(fd, oldPos, SEEK_SET);
 
     if (size <= 0) {
         needReportReadFail = true;
         MMKVError("fail to read [%s] from fd [%d], errno: %d (%s)", path, fd, err, strerror(err));
-        if (err == EDEVERR || err == EILSEQ || err == EINVAL || err == ENXIO) {
+        if (size < 0 && (err == EDEVERR || err == EILSEQ || err == EINVAL || err == ENXIO)) {
             MMKVWarning("file fail to read, consider it illegal, delete now: [%s]", path);
             return true;
         }

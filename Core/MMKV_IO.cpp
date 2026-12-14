@@ -224,6 +224,9 @@ static bool deleteOrRenameFile(const MMKVPath_t &src) {
 }
 
 bool MMKV::checkFileHasDiskError() {
+    if (isReadOnly()) {
+        return false;
+    }
     if (m_isSecondLoad) {
         return false;
     }

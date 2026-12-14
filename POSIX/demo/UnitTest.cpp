@@ -1327,6 +1327,40 @@ void testFirstWriteAfterReopenOverloads() {
     printf("test first write after reopen overloads: passed\n");
 }
 
+void testReadOnlyDoesNotDeleteCorruptedFile(const string &rootDir) {
+    const string subDir = rootDir + "/ro-corrupt-test";
+    std::filesystem::remove_all(subDir);
+    bool created = mkPath(subDir);
+    assert(created);
+
+    auto kv = MMKV::mmkvWithID("ro_store", MMKV_SINGLE_PROCESS, nullptr, &subDir);
+    assert(kv);
+    bool setOk = kv->set("hello", "k");
+    assert(setOk);
+    kv->sync(MMKV_SYNC);
+    kv->close();
+
+    const string dataPath = subDir + "/ro_store";
+    const string crcPath = subDir + "/ro_store.crc";
+    int truncRet = truncate(dataPath.c_str(), 0);
+    assert(truncRet == 0);
+
+    errno = EINVAL;
+    auto ro = MMKV::mmkvWithID("ro_store", MMKV_SINGLE_PROCESS | MMKV_READ_ONLY, nullptr, &subDir);
+    assert(ro);
+    auto cnt = ro->count();
+    assert(cnt == 0);
+    string val;
+    bool got = ro->getString("k", val);
+    assert(!got);
+    assert(isFileExist(dataPath));
+    assert(isFileExist(crcPath));
+    ro->close();
+
+    std::filesystem::remove_all(subDir);
+    printf("test read-only does not delete corrupted file: passed\n");
+}
+
 void testRemove(MMKV *mmkv) {
     auto ret = mmkv->set(true, "bool_1");
     ret &= mmkv->set(numeric_limits<int32_t>::max(), "int_1");
@@ -1430,4 +1464,5 @@ int main(int argc, char *argv[]) {
     testReadOnlyRejectsSet();
     testFirstWriteAfterReopenPreservesValue();
     testFirstWriteAfterReopenOverloads();
+    testReadOnlyDoesNotDeleteCorruptedFile(rootDir);
 }
