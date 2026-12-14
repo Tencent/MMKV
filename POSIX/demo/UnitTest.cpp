@@ -1361,6 +1361,45 @@ void testReadOnlyDoesNotDeleteCorruptedFile(const string &rootDir) {
     printf("test read-only does not delete corrupted file: passed\n");
 }
 
+void testRestoreAllNonCanonicalRoot(const string &rootDir) {
+    const string srcDir = rootDir + "/noncanon-src";
+    const string liveDir = rootDir + "/noncanon-live";
+    std::filesystem::remove_all(srcDir);
+    std::filesystem::remove_all(liveDir);
+    assert(mkPath(srcDir));
+    assert(mkPath(liveDir));
+
+    auto backup = MMKV::mmkvWithID("store", MMKV_SINGLE_PROCESS, nullptr, &srcDir);
+    assert(backup);
+    bool setBackup = backup->set("ok", "restored_key");
+    assert(setBackup);
+    backup->sync(MMKV_SYNC);
+    backup->close();
+
+    for (const auto &suffix : {string("/."), string("/")}) {
+        const string nonCanon = liveDir + suffix;
+        auto live = MMKV::mmkvWithID("store", MMKV_SINGLE_PROCESS, nullptr, &nonCanon);
+        assert(live);
+        const string bigVal(128 * 1024, 'B');
+        bool setBig = live->set(bigVal, "big");
+        assert(setBig);
+        live->sync(MMKV_SYNC);
+
+        auto restored = MMKV::restoreAllFromDirectory(srcDir, &nonCanon);
+        assert(restored >= 1);
+        string val;
+        bool got = live->getString("restored_key", val);
+        assert(got && val == "ok");
+        assert(!live->containsKey("big"));
+        assert(live->totalSize() < 128 * 1024);
+        live->close();
+    }
+
+    std::filesystem::remove_all(srcDir);
+    std::filesystem::remove_all(liveDir);
+    printf("test restoreAll non-canonical root: passed\n");
+}
+
 void testRemove(MMKV *mmkv) {
     auto ret = mmkv->set(true, "bool_1");
     ret &= mmkv->set(numeric_limits<int32_t>::max(), "int_1");
@@ -1465,4 +1504,5 @@ int main(int argc, char *argv[]) {
     testFirstWriteAfterReopenPreservesValue();
     testFirstWriteAfterReopenOverloads();
     testReadOnlyDoesNotDeleteCorruptedFile(rootDir);
+    testRestoreAllNonCanonicalRoot(rootDir);
 }

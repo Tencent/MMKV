@@ -1482,6 +1482,8 @@ size_t MMKV::backupAllToDirectory(const MMKVPath_t &dstDir, const MMKVPath_t *sr
     if (sameDirectory(*rootPath, dstDir)) {
         return true;
     }
+    auto ns = nameSpace(*rootPath);
+    rootPath = &ns.getRootDir();
     auto count = backupAllToDirectory(dstDir, *rootPath, false);
 
     auto specialSrcDir = *rootPath + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
@@ -1657,6 +1659,8 @@ size_t MMKV::restoreAllFromDirectory(const MMKVPath_t &srcDir, const MMKVPath_t 
     if (sameDirectory(*rootPath, srcDir)) {
         return true;
     }
+    auto ns = nameSpace(*rootPath);
+    rootPath = &ns.getRootDir();
     auto count = restoreAllFromDirectory(srcDir, *rootPath, true);
 
     auto specialSrcDir = srcDir + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
