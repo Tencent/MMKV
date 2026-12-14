@@ -38,4 +38,7 @@ export interface MMKVConfig {
   recover?: MMKVRecoverStrategic; // if not set, use the old style callback
 
   itemSizeLimit?: number; // the size limit of a key-value pair, reject insert if pass limit
+
+  // opt-in: rotate IV via a full writeback on the first write after load for encrypted instances (full file rewrite on first write)
+  rotateIVOnFirstWrite?: boolean;
 }

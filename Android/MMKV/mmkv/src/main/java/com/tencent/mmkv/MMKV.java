@@ -415,7 +415,7 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
 
         long handle = getMMKVWithID(mmapID, config.mode, config.cryptKey, config.rootPath, config.expectedCapacity,
                 config.aes256, enableKeyExpire, config.expiredInSeconds, config.enableCompareBeforeSet,
-                recover, config.itemSizeLimit);
+                recover, config.itemSizeLimit, config.rotateIVOnFirstWrite);
 
         return checkProcessMode(handle, mmapID, config.mode);
     }
@@ -800,7 +800,8 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
         int recover = (value == null) ? -1 : value;
 
         long handle = getDefaultMMKV(config.mode, config.cryptKey, config.expectedCapacity, config.aes256,
-                enableKeyExpire, config.expiredInSeconds, config.enableCompareBeforeSet, recover, config.itemSizeLimit);
+                enableKeyExpire, config.expiredInSeconds, config.enableCompareBeforeSet, recover, config.itemSizeLimit,
+                config.rotateIVOnFirstWrite);
 
         return checkProcessMode(handle, "DefaultMMKV", config.mode);
     }
@@ -2048,11 +2049,12 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
     native static long
     getMMKVWithID(String mmapID, int mode, @Nullable String cryptKey, @Nullable String rootPath,
                   long expectedCapacity, boolean aes256, int enableKeyExpire, int expiredInSeconds,
-                  boolean enableCompareBeforeSet, int recover, int itemSizeLimit);
+                  boolean enableCompareBeforeSet, int recover, int itemSizeLimit, boolean rotateIVOnFirstWrite);
 
     private native static long getDefaultMMKV(int mode, @Nullable String cryptKey, long expectedCapacity,
                                               boolean aes256, int enableKeyExpire, int expiredInSeconds,
-                                              boolean enableCompareBeforeSet, int recover, int itemSizeLimit);
+                                              boolean enableCompareBeforeSet, int recover, int itemSizeLimit,
+                                              boolean rotateIVOnFirstWrite);
 
     private native static long getMMKVWithAshmemFD(String mmapID, int fd, int metaFD, @Nullable String cryptKey, boolean aes256);
 

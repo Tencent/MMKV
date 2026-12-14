@@ -156,10 +156,11 @@ class NameSpace {
   ///   not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
   MMKV mmkv(String mmapID, {MMKVMode mode = MMKVMode.SINGLE_PROCESS_MODE, String? cryptKey, bool aes256 = false, int expectedCapacity = 0
     , bool readOnly = false, bool? enableKeyExpire, int expiredInSeconds = 0, bool enableCompareBeforeSet = false, MMKVRecoverStrategic? recover
-    , int itemSizeLimit = 0}) {
+    , int itemSizeLimit = 0, bool rotateIVOnFirstWrite = false}) {
     final kv = MMKV._init(mmapID, mode: mode, cryptKey: cryptKey, aes256:aes256, rootDir: rootDir, expectedCapacity: expectedCapacity
         , readOnly: readOnly, fromNameSpace: true, enableKeyExpire: enableKeyExpire, expiredInSeconds: expiredInSeconds
-        , enableCompareBeforeSet: enableCompareBeforeSet, recover: recover, itemSizeLimit: itemSizeLimit);
+        , enableCompareBeforeSet: enableCompareBeforeSet, recover: recover, itemSizeLimit: itemSizeLimit
+        , rotateIVOnFirstWrite: rotateIVOnFirstWrite);
     return kv;
   }
 
@@ -277,14 +278,14 @@ class MMKV {
   /// var mmkv = MMKV.defaultMMKV(cryptKey: '\u{2}U');
   /// ```
   static MMKV defaultMMKV({String? cryptKey, bool aes256 = false, int expectedCapacity = 0, bool? enableKeyExpire, int expiredInSeconds = 0, bool enableCompareBeforeSet = false
-    , MMKVRecoverStrategic? recover, int itemSizeLimit = 0}) {
+    , MMKVRecoverStrategic? recover, int itemSizeLimit = 0, bool rotateIVOnFirstWrite = false}) {
     final mmkv = MMKV("");
     final cryptKeyPtr = _string2Pointer(cryptKey);
     const mode = MMKVMode.SINGLE_PROCESS_MODE;
     final int enableExpire = (enableKeyExpire == null) ? -1 : _bool2Int(enableKeyExpire);
     final int recoverStrategy = (recover == null) ? -1 : (recover == MMKVRecoverStrategic.OnErrorDiscard ? 0 : 1);
     mmkv._handle = _getDefaultMMKV(mode.index, cryptKeyPtr, _bool2Int(aes256), expectedCapacity, enableExpire, expiredInSeconds, _bool2Int(enableCompareBeforeSet)
-        , recoverStrategy, itemSizeLimit);
+        , recoverStrategy, itemSizeLimit, _bool2Int(rotateIVOnFirstWrite));
     if (mmkv._handle == nullptr) {
       throw StateError("Invalid state, forget initialize MMKV first?");
     }
@@ -302,14 +303,14 @@ class MMKV {
   /// * You can customize the [rootDir] of the file.
   MMKV(String mmapID, {MMKVMode mode = MMKVMode.SINGLE_PROCESS_MODE, String? cryptKey, bool aes256 = false, String? rootDir, int expectedCapacity = 0
     , bool readOnly = false, bool? enableKeyExpire, int expiredInSeconds = 0, bool enableCompareBeforeSet = false, MMKVRecoverStrategic? recover
-    , int itemSizeLimit = 0}) :
+    , int itemSizeLimit = 0, bool rotateIVOnFirstWrite = false}) :
     this._init(mmapID, mode: mode, cryptKey: cryptKey, aes256: aes256, rootDir: rootDir, expectedCapacity: expectedCapacity, readOnly: readOnly
           , fromNameSpace: false, enableKeyExpire: enableKeyExpire, expiredInSeconds: expiredInSeconds, enableCompareBeforeSet: enableCompareBeforeSet
-          , recover: recover, itemSizeLimit: itemSizeLimit);
+          , recover: recover, itemSizeLimit: itemSizeLimit, rotateIVOnFirstWrite: rotateIVOnFirstWrite);
 
   MMKV._init(String mmapID, {MMKVMode mode = MMKVMode.SINGLE_PROCESS_MODE, String? cryptKey, String? rootDir, int expectedCapacity = 0
     , bool readOnly = false, bool fromNameSpace = false, bool aes256 = false, bool? enableKeyExpire, int expiredInSeconds = 0
-    , bool enableCompareBeforeSet = false, MMKVRecoverStrategic? recover, int itemSizeLimit = 0}) {
+    , bool enableCompareBeforeSet = false, MMKVRecoverStrategic? recover, int itemSizeLimit = 0, bool rotateIVOnFirstWrite = false}) {
     if (mmapID.isNotEmpty) {
       final mmapIDPtr = _string2Pointer(mmapID);
       final cryptKeyPtr = _string2Pointer(cryptKey);
@@ -319,7 +320,7 @@ class MMKV {
       final int enableExpire = (enableKeyExpire == null) ? -1 : _bool2Int(enableKeyExpire);
       final int recoverStrategy = (recover == null) ? -1 : (recover == MMKVRecoverStrategic.OnErrorDiscard ? 0 : 1);
       _handle = _getMMKVWithID(mmapIDPtr, realMode, cryptKeyPtr, rootDirPtr, expectedCapacity, _bool2Int(fromNameSpace), _bool2Int(aes256)
-      , enableExpire, expiredInSeconds, _bool2Int(enableCompareBeforeSet), recoverStrategy, itemSizeLimit);
+      , enableExpire, expiredInSeconds, _bool2Int(enableCompareBeforeSet), recoverStrategy, itemSizeLimit, _bool2Int(rotateIVOnFirstWrite));
       if (_handle == nullptr) {
         throw StateError("Invalid state, forget initialize MMKV first?");
       }
@@ -988,11 +989,11 @@ String? _buffer2String(Pointer<Uint8>? ptr, int length) {
 final MMKVPluginPlatform _mmkvPlatform = MMKVPluginPlatform.instance!;
 
 final Pointer<Void> Function(Pointer<Utf8> mmapID, int, Pointer<Utf8> cryptKey, Pointer<Utf8> rootDir, int expectedCapacity, int isNameSpace, int aes256,
-    int enableKeyExpire, int expiredInSeconds, int enableCompareBeforeSet, int recover, int itemSizeLimit) _getMMKVWithID =
+    int enableKeyExpire, int expiredInSeconds, int enableCompareBeforeSet, int recover, int itemSizeLimit, int rotateIVOnFirstWrite) _getMMKVWithID =
 _mmkvPlatform.getMMKVWithIDFunc();
 
 final Pointer<Void> Function(int, Pointer<Utf8> cryptKey, int aes256, int expectedCapacity, int enableKeyExpire, int expiredInSeconds, int enableCompareBeforeSet, int recover,
-    int itemSizeLimit) _getDefaultMMKV = _mmkvPlatform.getDefaultMMKVFunc();
+    int itemSizeLimit, int rotateIVOnFirstWrite) _getDefaultMMKV = _mmkvPlatform.getDefaultMMKVFunc();
 
 final Pointer<Utf8> Function(Pointer<Void>) _mmapID = _mmkvPlatform.mmapIDFunc();
 

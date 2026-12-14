@@ -436,6 +436,7 @@ private fun buildDefaultNativeConfig(): CValue<MMKVConfig_t> = cValue {
     enableCompareBeforeSet = false
     recover = -1  // leave default
     itemSizeLimit = 0u
+    rotateIVOnFirstWrite = false
 }
 
 /**
@@ -463,6 +464,7 @@ internal inline fun <R> withNativeConfig(config: MMKVConfig, block: (CValue<MMKV
         MMKVRecoverStrategic.OnErrorRecover -> 1
     }
     cfg.itemSizeLimit = config.itemSizeLimit
+    cfg.rotateIVOnFirstWrite = config.rotateIVOnFirstWrite
     block(cfg.readValue())
 }
 

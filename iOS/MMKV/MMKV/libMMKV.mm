@@ -371,6 +371,7 @@ static BOOL g_hasCalledInitializeMMKV = NO;
         }
 
         cppConfig.itemSizeLimit = config.itemSizeLimit;
+        cppConfig.rotateIVOnFirstWrite = (config.rotateIVOnFirstWrite == YES);
 
         m_mmkv = mmkv::MMKV::mmkvWithID(mmapID.UTF8String, cppConfig);
         if (!m_mmkv) {

@@ -115,6 +115,7 @@ MMKV_EXPORT void *getMMKVWithID(GoStringWrap mmapID, MMKVCreationConfig_t cfg) {
         config.recover = static_cast<MMKVRecoverStrategic>(cfg.recover);
     }
     config.itemSizeLimit = cfg.itemSizeLimit;
+    config.rotateIVOnFirstWrite = cfg.rotateIVOnFirstWrite;
 
     bool done = false;
     auto &cryptKey = cfg.cryptKey;
@@ -162,6 +163,7 @@ MMKV_EXPORT void *getDefaultMMKV(MMKVCreationConfig_t cfg) {
         config.recover = static_cast<MMKVRecoverStrategic>(cfg.recover);
     }
     config.itemSizeLimit = cfg.itemSizeLimit;
+    config.rotateIVOnFirstWrite = cfg.rotateIVOnFirstWrite;
 
     auto &cryptKey = cfg.cryptKey;
     if (cryptKey.ptr) {

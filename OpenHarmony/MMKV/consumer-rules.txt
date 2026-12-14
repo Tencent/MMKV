@@ -66,6 +66,7 @@ expiredInSeconds
 enableCompareBeforeSet
 recover
 itemSizeLimit
+rotateIVOnFirstWrite
 
 -keep-dts
 /Users/guoling/Developer/mmkv/OpenHarmony/MMKV/src/main/cpp/types/libmmkv/

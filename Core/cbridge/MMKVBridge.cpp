@@ -137,6 +137,7 @@ static MMKVConfig buildConfig(const MMKVConfig_t &cfg,
         config.recover = static_cast<MMKVRecoverStrategic>(cfg.recover);
     }
     config.itemSizeLimit = cfg.itemSizeLimit;
+    config.rotateIVOnFirstWrite = cfg.rotateIVOnFirstWrite;
 
 #ifndef MMKV_DISABLE_CRYPT
     if (cfg.cryptKey && cfg.cryptKey[0]) {

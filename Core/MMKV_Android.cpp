@@ -105,6 +105,7 @@ MMKV::MMKV(const string &mmapID, const MMKVConfig &config)
 
     m_recoverStrategic = config.recover;
     m_itemSizeLimit = config.itemSizeLimit;
+    m_rotateIVOnFirstWrite = config.rotateIVOnFirstWrite;
 
     if (config.enableKeyExpire.has_value()) {
         configAutoExipreIfNeeded(config);
@@ -171,6 +172,7 @@ MMKV::MMKV(const string &mmapID, int ashmemFD, int ashmemMetaFD, const MMKVConfi
 
     m_recoverStrategic = config.recover;
     m_itemSizeLimit = config.itemSizeLimit;
+    m_rotateIVOnFirstWrite = config.rotateIVOnFirstWrite;
 
     if (config.enableKeyExpire.has_value()) {
         configAutoExipreIfNeeded(config);

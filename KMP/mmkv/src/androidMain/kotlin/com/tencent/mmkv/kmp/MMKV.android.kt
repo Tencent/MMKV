@@ -314,6 +314,7 @@ internal fun MMKVConfig.toAndroid(): AndroidMMKVConfig {
     config.enableCompareBeforeSet = enableCompareBeforeSet
     config.recover = recover?.toAndroid()
     config.itemSizeLimit = itemSizeLimit.toInt()
+    config.rotateIVOnFirstWrite = rotateIVOnFirstWrite
     return config
 }
 

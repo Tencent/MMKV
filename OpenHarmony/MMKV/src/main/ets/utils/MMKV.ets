@@ -165,7 +165,7 @@ export class MMKV {
         let mode = config.mode ?? MMKV.SINGLE_PROCESS_MODE;
         let handle: bigint = native.getDefaultMMKV(mode, config.cryptKey, config.aes256, config.expectedCapacity,
             enableKeyExpire, config.expiredInSeconds, config.enableCompareBeforeSet, config.recover,
-            config.itemSizeLimit);
+            config.itemSizeLimit, config.rotateIVOnFirstWrite);
         if (!handle) {
             throw new Error('Fail to create the default MMKV instance in NAPI.');
         }
@@ -203,7 +203,7 @@ export class MMKV {
         let mode = config.mode ?? MMKV.SINGLE_PROCESS_MODE;
         let handle: bigint = native.mmkvWithID(mmapID, mode, config.cryptKey, config.rootPath, config.expectedCapacity,
             config.aes256, enableKeyExpire, config.expiredInSeconds, config.enableCompareBeforeSet, config.recover,
-            config.itemSizeLimit);
+            config.itemSizeLimit, config.rotateIVOnFirstWrite);
         if (!handle) {
             throw new Error('Fail to create an MMKV instance [' + mmapID + '] in NAPI.');
         }
@@ -994,7 +994,8 @@ export class MMKV {
     public static mmkvWithAshmemFDConfig(mmapID: string, fd: number, metaFD: number, config: MMKVConfig): MMKV {
         let enableKeyExpire = (config.enableKeyExpire == undefined) ? -1 : (config.enableKeyExpire == true ? 1 : 0);
         let handle: bigint = native.mmkvWithAshmemFD(mmapID, fd, metaFD, config.cryptKey, config.aes256, enableKeyExpire,
-            config.expiredInSeconds, config.enableCompareBeforeSet, config.recover, config.itemSizeLimit);
+            config.expiredInSeconds, config.enableCompareBeforeSet, config.recover, config.itemSizeLimit,
+            config.rotateIVOnFirstWrite);
         if (!handle) {
             throw new Error('Fail to create an MMKV instance [' + mmapID + '] in NAPI.');
         }
@@ -1109,7 +1110,7 @@ class NameSpace {
         let mode = config.mode ?? MMKV.SINGLE_PROCESS_MODE;
         let handle: bigint = native.mmkvWithID(mmapID, mode, config.cryptKey, config.rootPath, config.expectedCapacity,
             config.aes256, enableKeyExpire, config.expiredInSeconds, config.enableCompareBeforeSet, config.recover,
-            config.itemSizeLimit);
+            config.itemSizeLimit, config.rotateIVOnFirstWrite);
         if (!handle) {
             throw new Error('Fail to create an MMKV instance [' + mmapID + '] in NAPI.');
         }

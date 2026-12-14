@@ -112,12 +112,12 @@ class MMKVPluginPlatform {
   }
 
   Pointer<Void> Function(Pointer<Utf8> mmapID, int, Pointer<Utf8> cryptKey, Pointer<Utf8> rootDir, int expectedCapacity, int isNameSpace, int aes256,
-      int enableKeyExpire, int expiredInSeconds, int enableCompareBeforeSet, int recover, int itemSizeLimit) getMMKVWithIDFunc() {
+      int enableKeyExpire, int expiredInSeconds, int enableCompareBeforeSet, int recover, int itemSizeLimit, int rotateIVOnFirstWrite) getMMKVWithIDFunc() {
     throw UnimplementedError();
   }
 
   Pointer<Void> Function(int, Pointer<Utf8> cryptKey, int aes256, int expectedCapacity, int enableKeyExpire, int expiredInSeconds,
-      int enableCompareBeforeSet, int recover, int itemSizeLimit) getDefaultMMKVFunc() {
+      int enableCompareBeforeSet, int recover, int itemSizeLimit, int rotateIVOnFirstWrite) getDefaultMMKVFunc() {
     throw UnimplementedError();
   }
 

@@ -32,7 +32,8 @@ static void check(bool condition, const char *message) {
 }
 
 static constexpr const char *storageIDs[] = {
-    "aes128", "aes256", "growth", "expiry", "plain", "borrowed", "transitions", "compaction"};
+    "aes128", "aes256", "growth", "expiry", "plain", "borrowed", "transitions", "compaction",
+    "rollback_default", "rollback_optin", "rollback_optin_large"};
 
 struct OwnedDirectory {
     std::string path;
@@ -273,6 +274,88 @@ static void forcedCompaction(const std::string &root, MMKVConfig config) {
     kv->close();
 }
 
+static void writeFileBytes(const std::string &path, const std::vector<uint8_t> &bytes) {
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    require(output.is_open(), "cannot open snapshot file for writing");
+    output.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    output.flush();
+    require(!output.bad(), "cannot write snapshot file");
+}
+
+static void rollbackOptIn(const std::string &root, MMKVConfig config) {
+    // 1. Default (rotateIVOnFirstWrite = false): append without unsolicited writeback.
+    config.expectedCapacity = 16 * 1024;
+    config.rotateIVOnFirstWrite = false;
+    auto kv = openKV("rollback_default", config);
+    require(kv->set("initial", "seed"), "default seed write failed");
+    auto defaultBefore = snapshot(kv, root);
+    kv->close();
+
+    kv = openKV("rollback_default", config);
+    require(kv->set("x", "small"), "default append write failed");
+    auto defaultAfter = snapshot(kv, root);
+    check(defaultAfter.iv == defaultBefore.iv, "default config unexpectedly rotated IV on first write");
+    kv->close();
+
+    // 2. Opt-in (rotateIVOnFirstWrite = true) on small store: rolling back to an
+    // identical snapshot and writing two divergent branches must rotate the IV on each session's first write.
+    config.rotateIVOnFirstWrite = true;
+    kv = openKV("rollback_optin", config);
+    require(kv->set("initial", "seed"), "opt-in seed write failed");
+    auto snap = snapshot(kv, root);
+    const auto dataPath = root + "/rollback_optin";
+    const auto crcPath = root + "/rollback_optin.crc";
+    const auto savedData = readFile(dataPath);
+    const auto savedCRC = readFile(crcPath);
+    kv->close();
+
+    kv = openKV("rollback_optin", config);
+    require(kv->set(std::string(16, 'A'), "secret"), "branch 1 first write failed");
+    auto branch1 = snapshot(kv, root);
+    require(kv->set("ok", "second"), "branch 1 second write failed");
+    auto branch1Second = snapshot(kv, root);
+    check(branch1Second.iv == branch1.iv, "second write in same session unexpectedly rotated IV");
+    kv->close();
+
+    // Roll back data + .crc snapshot to pre-branch state.
+    writeFileBytes(dataPath, savedData);
+    writeFileBytes(crcPath, savedCRC);
+
+    kv = openKV("rollback_optin", config);
+    require(kv->set(std::string(16, 'B'), "secret"), "branch 2 first write failed");
+    auto branch2 = snapshot(kv, root);
+    kv->close();
+
+    check(branch1.iv != snap.iv, "first write after load did not rotate IV when opt-in enabled");
+    check(branch2.iv != snap.iv, "second branch after rollback did not rotate IV when opt-in enabled");
+    check(branch1.iv != branch2.iv, "divergent branches reused the same IV after snapshot rollback");
+
+    kv = openKV("rollback_optin", config);
+    std::string seedVal, secretVal;
+    require(kv->getString("seed", seedVal) && seedVal == "initial", "seed key corrupted after IV rotation");
+    require(kv->getString("secret", secretVal) && secretVal == std::string(16, 'B'),
+            "branch 2 value mismatch after IV rotation");
+    kv->close();
+
+    // 3. Opt-in (rotateIVOnFirstWrite = true) on large store (80 KB):
+    // must still rotate IV (no built-in size limit).
+    config.expectedCapacity = 0;
+    kv = openKV("rollback_optin_large", config);
+    const std::string bigVal(80 * 1024, 'L');
+    require(kv->set(bigVal, "big"), "large store initial write failed");
+    auto largeBefore = snapshot(kv, root);
+    kv->close();
+
+    kv = openKV("rollback_optin_large", config);
+    require(kv->set("x", "small"), "large store opt-in write failed");
+    auto largeAfter = snapshot(kv, root);
+    check(largeAfter.iv != largeBefore.iv, "large encrypted store with opt-in did not rotate IV on first write");
+    std::string bigRead, smallRead;
+    require(kv->getString("big", bigRead) && bigRead == bigVal, "large store big key mismatch");
+    require(kv->getString("small", smallRead) && smallRead == "x", "large store small key mismatch");
+    kv->close();
+}
+
 int main(int argc, char **argv) {
     try {
         require(argc <= 2, "usage: TestSingleKeyIV [scratch-directory]");
@@ -301,6 +384,7 @@ int main(int argc, char **argv) {
             config.expiredInSeconds = 0;
             config.expectedCapacity = 0;
             capacityGrowth(directory.path, config);
+            rollbackOptIn(directory.path, config);
             config.cryptKey = nullptr;
 #endif
             config.expectedCapacity = 128 * 1024;

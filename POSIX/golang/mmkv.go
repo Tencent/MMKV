@@ -143,8 +143,11 @@ type Config struct {
 // Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
 // not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
 type EncryptionConfig struct {
-	Key    []byte
-	AES256 bool
+	Key                  []byte
+	AES256               bool
+	// RotateIVOnFirstWrite opts in to rotating the IV via a full file rewrite on the first write after load
+	// (causes startup write amplification on large stores).
+	RotateIVOnFirstWrite bool
 }
 
 type ExpirationConfig struct {
@@ -170,6 +173,7 @@ func configToC(cfg *Config) C.MMKVCreationConfig_t {
 			cCfg.cryptKey = C.GoStringWrapNil()
 		}
 		cCfg.aes256 = C.bool(cfg.Encryption.AES256)
+		cCfg.rotateIVOnFirstWrite = C.bool(cfg.Encryption.RotateIVOnFirstWrite)
 	} else {
 		cCfg.cryptKey = C.GoStringWrapNil()
 	}

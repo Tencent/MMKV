@@ -137,7 +137,7 @@ internal interface MMKVLib : Library {
 @Structure.FieldOrder(
     "mode", "cryptKey", "aes256", "rootPath", "expectedCapacity",
     "enableKeyExpire", "expiredInSeconds", "enableCompareBeforeSet",
-    "recover", "itemSizeLimit"
+    "recover", "itemSizeLimit", "rotateIVOnFirstWrite"
 )
 internal open class JnaMMKVConfig : Structure() {
     @JvmField var mode: Int = MMKVMode.SINGLE_PROCESS
@@ -150,6 +150,7 @@ internal open class JnaMMKVConfig : Structure() {
     @JvmField var enableCompareBeforeSet: Boolean = false
     @JvmField var recover: Int = -1
     @JvmField var itemSizeLimit: Int = 0
+    @JvmField var rotateIVOnFirstWrite: Boolean = false
 
     class ByValue : JnaMMKVConfig(), Structure.ByValue
 }
@@ -439,6 +440,7 @@ internal fun MMKVConfig.toJna(): JnaMMKVConfig.ByValue {
         MMKVRecoverStrategic.OnErrorRecover -> 1
     }
     cfg.itemSizeLimit = itemSizeLimit.toInt()
+    cfg.rotateIVOnFirstWrite = rotateIVOnFirstWrite
     return cfg
 }
 

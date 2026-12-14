@@ -65,6 +65,10 @@ typedef struct {
 
     // the size limit of a key-value pair, reject insert if pass limit
     uint32_t itemSizeLimit; // = 0;
+
+    // opt-in: rotate IV via a full writeback on the first write after load for encrypted instances
+    // Note: triggers a full file rewrite on the first write after each load (write amplification on large stores).
+    BOOL rotateIVOnFirstWrite; // = NO;
 } MMKVConfig;
 
 static inline MMKVConfig MMKVConfigDefault(void) {
@@ -72,6 +76,7 @@ static inline MMKVConfig MMKVConfigDefault(void) {
         .mode = MMKVSingleProcess, .aes256 = NO, .cryptKey = nil, .rootPath = nil,
         .expectedCapacity = 0, .enableKeyExpire = nil, .expiredInSeconds = MMKVExpireNever,
         .enableCompareBeforeSet = NO, .recover = MMKVOnErrorNotSet, .itemSizeLimit = 0,
+        .rotateIVOnFirstWrite = NO,
     };
     return config;
 }

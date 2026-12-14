@@ -51,7 +51,7 @@ MMKV_EXPORT void *mmkvInitialize(const char *rootDir, const char *groupDir, int3
 MMKV_EXPORT void *getMMKVWithID(const char *mmapID, uint32_t mode, const char *cryptKey, const char *rootPath,
                                 size_t expectedCapacity, bool isNameSpace, bool aes256, int32_t enableKeyExpire,
                                 int32_t expiredInSeconds, bool enableCompareBeforeSet, int32_t recover,
-                                uint32_t itemSizeLimit) {
+                                uint32_t itemSizeLimit, bool rotateIVOnFirstWrite) {
     MMKV *kv = nil;
     if (!mmapID) {
         return (__bridge void *) kv;
@@ -71,6 +71,7 @@ MMKV_EXPORT void *getMMKVWithID(const char *mmapID, uint32_t mode, const char *c
         config.recover = static_cast<MMKVRecoverStrategic>(recover);
     }
     config.itemSizeLimit = itemSizeLimit;
+    config.rotateIVOnFirstWrite = rotateIVOnFirstWrite ? YES : NO;
 
     bool done = false;
     if (cryptKey) {
@@ -113,7 +114,7 @@ MMKV_EXPORT void *getMMKVWithID(const char *mmapID, uint32_t mode, const char *c
 
 MMKV_EXPORT int64_t getDefaultMMKV(int /*mode*/, const char *cryptKey, bool aes256, size_t expectedCapacity,
                                    int32_t enableKeyExpire, int32_t expiredInSeconds, bool enableCompareBeforeSet,
-                                   int32_t recover, uint32_t itemSizeLimit) {
+                                   int32_t recover, uint32_t itemSizeLimit, bool rotateIVOnFirstWrite) {
     MMKV *kv = nil;
 
     auto config = MMKVConfigDefault();
@@ -129,6 +130,7 @@ MMKV_EXPORT int64_t getDefaultMMKV(int /*mode*/, const char *cryptKey, bool aes2
         config.recover = static_cast<MMKVRecoverStrategic>(recover);
     }
     config.itemSizeLimit = itemSizeLimit;
+    config.rotateIVOnFirstWrite = rotateIVOnFirstWrite ? YES : NO;
 
     if (cryptKey) {
         auto crypt = [NSString stringWithUTF8String:cryptKey];

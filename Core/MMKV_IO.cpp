@@ -68,6 +68,7 @@ extern MMKVPath_t g_realRootDir;
 MMKV_NAMESPACE_BEGIN
 
 void MMKV::loadFromFile() {
+    m_needRotateIVOnFirstWrite = false;
     loadMetaInfoAndCheck();
 #ifndef MMKV_DISABLE_CRYPT
     if (m_crypter) {
@@ -135,6 +136,11 @@ void MMKV::loadFromFile() {
             if (needFullWriteback && !isReadOnly()) {
                 fullWriteback();
             }
+#ifndef MMKV_DISABLE_CRYPT
+            if (!needFullWriteback && m_crypter && m_rotateIVOnFirstWrite && !isReadOnly()) {
+                m_needRotateIVOnFirstWrite = true;
+            }
+#endif
         } else {
             // file not valid or empty, discard everything
             SCOPED_LOCK(m_exclusiveProcessLock);
@@ -570,8 +576,13 @@ bool MMKV::ensureMemorySize(size_t newSize) {
         return false;
     }
     auto exceedsActualSize = m_actualSize > maximumActualSize - newSize;
+#ifndef MMKV_DISABLE_CRYPT
+    bool needRotateIV = m_crypter && m_needRotateIVOnFirstWrite;
+#else
+    bool needRotateIV = false;
+#endif
     if (newSize >= m_output->spaceLeft() || (m_crypter ? m_dicCrypt->empty() : m_dic->empty()) ||
-        exceedsActualSize) {
+        exceedsActualSize || needRotateIV) {
         // remove expired keys
         if (m_enableKeyExpire) {
             filterExpiredKeys();
@@ -1505,6 +1516,9 @@ bool MMKV::doFullWriteBack(pair<MMBuffer, size_t> prepared, AESCrypt *newCrypter
         recalculateCRCDigestWithIV(nullptr);
     }
     m_hasFullWriteback = true;
+    if (encrypter) {
+        m_needRotateIVOnFirstWrite = false;
+    }
     // make sure lastConfirmedMetaInfo is saved if needed
     if (needSync) {
         sync(MMKV_SYNC);

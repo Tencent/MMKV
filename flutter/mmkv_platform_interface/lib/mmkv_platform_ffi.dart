@@ -37,17 +37,17 @@ class MMKVPluginPlatformFFI extends MMKVPluginPlatform {
 
   @override
   Pointer<Void> Function(Pointer<Utf8> mmapID, int, Pointer<Utf8> cryptKey, Pointer<Utf8> rootDir, int expectedCapacity, int isNameSpace, int aes256,
-      int enableKeyExpire, int expiredInSeconds, int enableCompareBeforeSet, int recover, int itemSizeLimit) getMMKVWithIDFunc() {
+      int enableKeyExpire, int expiredInSeconds, int enableCompareBeforeSet, int recover, int itemSizeLimit, int rotateIVOnFirstWrite) getMMKVWithIDFunc() {
     return nativeLib()
         .lookup<NativeFunction<Pointer<Void> Function(Pointer<Utf8>, Uint32, Pointer<Utf8>, Pointer<Utf8>, Uint64, Int8, Int8,
-        Int32, Uint32, Int8, Int32, Uint32)>>("getMMKVWithID")
+        Int32, Uint32, Int8, Int32, Uint32, Int8)>>("getMMKVWithID")
         .asFunction();
   }
 
   @override
   Pointer<Void> Function(int, Pointer<Utf8> cryptKey, int aes256, int expectedCapacity, int enableKeyExpire, int expiredInSeconds, int enableCompareBeforeSet, int recover,
-      int itemSizeLimit) getDefaultMMKVFunc() {
-    return nativeLib().lookup<NativeFunction<Pointer<Void> Function(Uint32, Pointer<Utf8>, Int8, Uint64, Int32, Uint32, Int8, Int32, Uint32)>>("getDefaultMMKV").asFunction();
+      int itemSizeLimit, int rotateIVOnFirstWrite) getDefaultMMKVFunc() {
+    return nativeLib().lookup<NativeFunction<Pointer<Void> Function(Uint32, Pointer<Utf8>, Int8, Uint64, Int32, Uint32, Int8, Int32, Uint32, Int8)>>("getDefaultMMKV").asFunction();
   }
 
   @override

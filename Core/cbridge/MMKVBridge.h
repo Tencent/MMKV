@@ -65,6 +65,8 @@ typedef struct {
     int32_t recover;                /* <0 = leave default, >=0 = MMKVRecoverStrategic */
 
     uint32_t itemSizeLimit;         /* 0 = no limit */
+
+    bool rotateIVOnFirstWrite;      /* opt-in: rotate IV on first write after load for encrypted instances (full file rewrite on first write) */
 } MMKVConfig_t;
 
 /* Callback types */

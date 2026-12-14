@@ -118,6 +118,7 @@ MMKV::MMKV(const string &mmapID, const MMKVConfig &config)
 
     m_recoverStrategic = config.recover;
     m_itemSizeLimit = config.itemSizeLimit;
+    m_rotateIVOnFirstWrite = config.rotateIVOnFirstWrite;
 
     if (config.enableKeyExpire.has_value()) {
         configAutoExipreIfNeeded(config);
@@ -390,6 +391,7 @@ void MMKV::clearMemoryCache(bool keepSpace) {
     MMKVInfo("clearMemoryCache [%s]", m_mmapID.c_str());
     m_needLoadFromFile = true;
     m_hasFullWriteback = false;
+    m_needRotateIVOnFirstWrite = false;
 
     clearDictionary(m_dic);
 #ifndef MMKV_DISABLE_CRYPT

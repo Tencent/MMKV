@@ -90,6 +90,10 @@ struct MMKVConfig {
 
     std::optional<MMKVRecoverStrategic> recover = std::nullopt; // if not set, use the old style callback
     uint32_t itemSizeLimit = 0; // the size limit of a key-value pair, reject insert if pass limit
+
+    // opt-in: rotate IV via a full writeback on the first write after loadFromFile() for encrypted instances
+    // Note: each process load's first write triggers a full file rewrite (write amplification on large stores).
+    bool rotateIVOnFirstWrite = false;
 };
 
 #define MMKV_OUT
@@ -152,6 +156,8 @@ class MMKV_EXPORT MMKV {
 
     bool m_needLoadFromFile;
     bool m_hasFullWriteback;
+    bool m_rotateIVOnFirstWrite = false;
+    bool m_needRotateIVOnFirstWrite = false;
 
     uint32_t m_crcDigest;
     mmkv::MemoryFile *m_metaFile;

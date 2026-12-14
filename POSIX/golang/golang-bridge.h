@@ -61,6 +61,8 @@ typedef struct {
     int32_t recover;
 
     uint32_t itemSizeLimit;
+
+    bool rotateIVOnFirstWrite;
 } MMKVCreationConfig_t;
 
 void mmkvInitialize(GoStringWrap_t rootDir, int32_t logLevel, bool redirect);

@@ -67,7 +67,7 @@ public final class NameSpace {
 
         long handle = MMKV.getMMKVWithID(mmapID, config.mode, config.cryptKey, rootDir, config.expectedCapacity,
                 config.aes256, enableKeyExpire, config.expiredInSeconds, config.enableCompareBeforeSet,
-                recover, config.itemSizeLimit);
+                recover, config.itemSizeLimit, config.rotateIVOnFirstWrite);
 
         return MMKV.checkProcessMode(handle, mmapID, config.mode);
     }

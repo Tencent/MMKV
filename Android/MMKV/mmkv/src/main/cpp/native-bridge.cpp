@@ -359,7 +359,8 @@ static void androidLogWrapper(MMKVLogLevel level, const char *file, int line, co
 
 MMKV_JNI jlong getMMKVWithID(JNIEnv *env, jobject, jstring mmapID, jint mode, jstring cryptKey, jstring rootPath,
                              jlong expectedCapacity, jboolean aes256, jint enableKeyExpire, jint expiredInSeconds,
-                             jboolean enableCompareBeforeSet, jint recover, jint itemSizeLimit) {
+                             jboolean enableCompareBeforeSet, jint recover, jint itemSizeLimit,
+                             jboolean rotateIVOnFirstWrite) {
     MMKV *kv = nullptr;
     if (!mmapID) {
         return (jlong) kv;
@@ -384,6 +385,7 @@ MMKV_JNI jlong getMMKVWithID(JNIEnv *env, jobject, jstring mmapID, jint mode, js
         config.recover = static_cast<MMKVRecoverStrategic>(recover);
     }
     config.itemSizeLimit = itemSizeLimit;
+    config.rotateIVOnFirstWrite = rotateIVOnFirstWrite;
 
     bool done = false;
 #    ifndef MMKV_DISABLE_CRYPT
@@ -417,7 +419,8 @@ MMKV_JNI jlong getMMKVWithID(JNIEnv *env, jobject, jstring mmapID, jint mode, js
 
 MMKV_JNI jlong getDefaultMMKV(JNIEnv *env, jobject obj, jint mode, jstring cryptKey, jlong expectedCapacity,
                               jboolean aes256, jint enableKeyExpire, jint expiredInSeconds,
-                              jboolean enableCompareBeforeSet, jint recover, jint itemSizeLimit) {
+                              jboolean enableCompareBeforeSet, jint recover, jint itemSizeLimit,
+                              jboolean rotateIVOnFirstWrite) {
     MMKV *kv = nullptr;
 
     auto config = MMKVConfig();
@@ -438,6 +441,7 @@ MMKV_JNI jlong getDefaultMMKV(JNIEnv *env, jobject obj, jint mode, jstring crypt
         config.recover = static_cast<MMKVRecoverStrategic>(recover);
     }
     config.itemSizeLimit = itemSizeLimit;
+    config.rotateIVOnFirstWrite = rotateIVOnFirstWrite;
 
 #    ifndef MMKV_DISABLE_CRYPT
     if (cryptKey) {
@@ -1270,8 +1274,8 @@ static JNINativeMethod g_methods[] = {
     {"ashmemFD", "()I", (void *) mmkv::ashmemFD},
     {"ashmemMetaFD", "()I", (void *) mmkv::ashmemMetaFD},
     {"jniInitialize", "(Ljava/lang/String;Ljava/lang/String;IZZJ)V", (void *) mmkv::jniInitialize},
-    {"getMMKVWithID", "(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;JZIIZII)J", (void *) mmkv::getMMKVWithID},
-    {"getDefaultMMKV", "(ILjava/lang/String;JZIIZII)J", (void *) mmkv::getDefaultMMKV},
+    {"getMMKVWithID", "(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;JZIIZIIZ)J", (void *) mmkv::getMMKVWithID},
+    {"getDefaultMMKV", "(ILjava/lang/String;JZIIZIIZ)J", (void *) mmkv::getDefaultMMKV},
     {"getMMKVWithAshmemFD", "(Ljava/lang/String;IILjava/lang/String;Z)J", (void *) mmkv::getMMKVWithAshmemFD},
     {"encodeBool", "(JLjava/lang/String;Z)Z", (void *) mmkv::encodeBool},
     {"encodeBool_2", "(JLjava/lang/String;ZI)Z", (void *) mmkv::encodeBool_2},

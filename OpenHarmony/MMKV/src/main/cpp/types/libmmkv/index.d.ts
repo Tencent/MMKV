@@ -3,10 +3,10 @@ export const version: () => string;
 export const pageSize: () => number;
 export const getDefaultMMKV: (mode: number, cryptKey?: string, aes256?: boolean, expectedCapacity?: bigint,
   enableKeyExpire?: number, expiredInSeconds?: number, enableCompareBeforeSet?: boolean, recover?: number,
-  itemSizeLimit?: number) => bigint;
+  itemSizeLimit?: number, rotateIVOnFirstWrite?: boolean) => bigint;
 export const mmkvWithID: (mmapID: string, mode: number, cryptKey?: string, rootPath?: string, expectedCapacity?: bigint,
   aes256?: boolean, enableKeyExpire?: number, expiredInSeconds?: number, enableCompareBeforeSet?: boolean,
-  recover?: number, itemSizeLimit?: number) => bigint;
+  recover?: number, itemSizeLimit?: number, rotateIVOnFirstWrite?: boolean) => bigint;
 export const mmapID: (handle: bigint) => string;
 export const encodeBool: (handle: bigint, key: string, value: boolean, expiration?: number) => boolean;
 export const decodeBool: (handle: bigint, key: string, defaultValue?: boolean) => boolean;
@@ -72,7 +72,7 @@ export const enableCompareBeforeSet: (handle: bigint) => void;
 export const disableCompareBeforeSet: (handle: bigint) => void;
 export const mmkvWithAshmemFD: (mmapID: string, fd: number, metaFD: number, cryptKey?: string, aes256?: boolean,
   enableKeyExpire?: number, expiredInSeconds?: number, enableCompareBeforeSet?: boolean, recover?: number,
-  itemSizeLimit?: number) => bigint;
+  itemSizeLimit?: number, rotateIVOnFirstWrite?: boolean) => bigint;
 export const ashmemFD: (handle: bigint) => number;
 export const ashmemMetaFD: (handle: bigint) => number;
 export const createNativeBuffer: (size: number) => bigint;
