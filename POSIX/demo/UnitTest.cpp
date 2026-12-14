@@ -1544,6 +1544,47 @@ void testBackupDestinationSymlinkSafety(const string &rootDir) {
     printf("test backup destination symlink safety: passed\n");
 }
 
+void testCrcSuffixCollisionRejected(const string &rootDir) {
+    const string colDir = rootDir + "/crc-collision";
+    std::filesystem::remove_all(colDir);
+    assert(mkPath(colDir));
+
+    auto kv1 = MMKV::mmkvWithID("collide", MMKV_SINGLE_PROCESS, nullptr, &colDir);
+    assert(kv1);
+    bool set1 = kv1->set("v1", "k");
+    assert(set1);
+    kv1->sync(MMKV_SYNC);
+    assert(MMKV::mmkvWithID("collide.crc", MMKV_SINGLE_PROCESS, nullptr, &colDir) == nullptr);
+    kv1->close();
+    assert(MMKV::mmkvWithID("collide.crc", MMKV_SINGLE_PROCESS, nullptr, &colDir) == nullptr);
+    std::error_code caseEc;
+    if (std::filesystem::equivalent(colDir + "/collide.crc", colDir + "/collide.CRC", caseEc) && !caseEc) {
+        assert(MMKV::mmkvWithID("collide.CRC", MMKV_SINGLE_PROCESS, nullptr, &colDir) == nullptr);
+    }
+
+    kv1 = MMKV::mmkvWithID("collide", MMKV_SINGLE_PROCESS, nullptr, &colDir);
+    string val;
+    bool got1 = kv1 && kv1->getString("k", val);
+    assert(got1 && val == "v1");
+    kv1->close();
+
+    auto kv2 = MMKV::mmkvWithID("only_crc.crc", MMKV_SINGLE_PROCESS, nullptr, &colDir);
+    assert(kv2);
+    bool set2 = kv2->set("v2", "k");
+    assert(set2);
+    kv2->sync(MMKV_SYNC);
+    kv2->close();
+    assert(MMKV::mmkvWithID("only_crc", MMKV_SINGLE_PROCESS, nullptr, &colDir) == nullptr);
+
+    kv2 = MMKV::mmkvWithID("only_crc.crc", MMKV_SINGLE_PROCESS, nullptr, &colDir);
+    bool got2 = kv2 && kv2->getString("k", val);
+    assert(got2 && val == "v2");
+    kv2->close();
+
+    std::filesystem::remove_all(colDir);
+    printf("test crc suffix collision rejected: passed\n");
+}
+
 void testRemove(MMKV *mmkv) {
     auto ret = mmkv->set(true, "bool_1");
     ret &= mmkv->set(numeric_limits<int32_t>::max(), "int_1");
@@ -1651,4 +1692,5 @@ int main(int argc, char *argv[]) {
     testRestoreAllNonCanonicalRoot(rootDir);
     testRestoreSpecialSymlinkNoSelfTruncate(rootDir);
     testBackupDestinationSymlinkSafety(rootDir);
+    testCrcSuffixCollisionRejected(rootDir);
 }

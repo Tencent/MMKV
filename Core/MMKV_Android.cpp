@@ -235,6 +235,10 @@ MMKV *MMKV::getMMKVWithID(const string &mmapID, const MMKVConfig &config) {
     }
     auto rootPath = config.rootPath;
     auto mode = config.mode;
+    auto theRootDir = rootPath ? rootPath : &g_realRootDir;
+    if (!(mode & MMKV_ASHMEM) && hasCrcSuffixCollision(mmapID, *theRootDir)) {
+        return nullptr;
+    }
     if (rootPath && (rootPath != &g_realRootDir) && !(mode & MMKV_READ_ONLY)) {
         MMKVPath_t specialPath = (*rootPath) + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
         if (!isFileExist(specialPath)) {

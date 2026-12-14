@@ -298,13 +298,17 @@ MMKV *MMKV::getMMKVWithID(const std::string &mmapID, const MMKVConfig &config) {
         return kv;
     }
 
+    auto theRootDir = rootPath ? rootPath : &g_realRootDir;
+    if (hasCrcSuffixCollision(mmapID, *theRootDir)) {
+        return nullptr;
+    }
+
     if (rootPath && (rootPath != &g_realRootDir) && !(config.mode & MMKV_READ_ONLY)) {
         MMKVPath_t specialPath = (*rootPath) + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
         if (!isFileExist(specialPath)) {
             mkPath(specialPath);
         }
     }
-    auto theRootDir = rootPath ? rootPath : &g_realRootDir;
     const auto &theRoot = MMKVPath_t2String(*theRootDir);
     MMKVInfo("prepare to load %s (id %s) from rootPath %s", mmapID.c_str(), mmapKey.c_str(), theRoot.c_str());
 
@@ -1834,6 +1838,43 @@ MMKVPath_t mappedKVPathWithID(const string &mmapID, const MMKVPath_t *rootPath, 
 
 MMKVPath_t crcPathWithPath(const MMKVPath_t &kvPath) {
     return kvPath + CRC_SUFFIX;
+}
+
+static bool endsWithCrcIgnoreCase(const string &mmapID) {
+    if (mmapID.size() <= 4) {
+        return false;
+    }
+    const char *suffix = mmapID.data() + mmapID.size() - 4;
+    return suffix[0] == '.' &&
+           (suffix[1] == 'c' || suffix[1] == 'C') &&
+           (suffix[2] == 'r' || suffix[2] == 'R') &&
+           (suffix[3] == 'c' || suffix[3] == 'C');
+}
+
+bool hasCrcSuffixCollision(const string &mmapID, const MMKVPath_t &rootDir) {
+    const char *specialCharacters = "\\/:*?\"<>|";
+    for (auto ch : mmapID) {
+        if (strchr(specialCharacters, ch) != nullptr) {
+            return false;
+        }
+    }
+    auto kvPath = rootDir + MMKV_PATH_SLASH + string2MMKVPath_t(mmapID);
+    if (endsWithCrcIgnoreCase(mmapID)) {
+        auto baseID = mmapID.substr(0, mmapID.size() - 4);
+        auto basePath = rootDir + MMKV_PATH_SLASH + string2MMKVPath_t(baseID);
+        auto baseCrcPath = crcPathWithPath(basePath);
+        if (isFileExist(basePath) && isFileExist(baseCrcPath) && sameDirectory(kvPath, baseCrcPath)) {
+            MMKVError("reject creating mmkv [%s]: collides with existing [%s] meta file", mmapID.c_str(), baseID.c_str());
+            return true;
+        }
+    }
+    auto crcPath = crcPathWithPath(kvPath);
+    auto crcCrcPath = crcPathWithPath(crcPath);
+    if (!isFileExist(kvPath) && isFileExist(crcPath) && isFileExist(crcCrcPath)) {
+        MMKVError("reject creating mmkv [%s]: meta file collides with existing [%s.crc]", mmapID.c_str(), mmapID.c_str());
+        return true;
+    }
+    return false;
 }
 
 MMKVRecoverStrategic onMMKVCRCCheckFail(const string &mmapID) {

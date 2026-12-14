@@ -34,6 +34,7 @@ MMKVPath_t mappedKVPathWithID(const std::string &mmapID, const MMKVPath_t *rootP
 MMKVPath_t mappedKVPathWithID(const std::string &mmapID, const MMKVPath_t *rootPath, MMKVMode mode = MMKV_MULTI_PROCESS, bool alreadyAbsolute = false);
 #endif
 MMKVPath_t crcPathWithPath(const MMKVPath_t &kvPath);
+bool hasCrcSuffixCollision(const std::string &mmapID, const MMKVPath_t &rootDir);
 
 MMKVRecoverStrategic onMMKVCRCCheckFail(const std::string &mmapID);
 MMKVRecoverStrategic onMMKVFileLengthError(const std::string &mmapID);
