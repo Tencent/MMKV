@@ -593,6 +593,13 @@ bool copyFile(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
 }
 
 bool copyFileContent(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
+    std::error_code error;
+    if (fs::equivalent(fs::path(srcPath), fs::path(dstPath), error) && !error) {
+        const auto &utf8SrcPath = MMKVPath_t2String(srcPath);
+        const auto &utf8DstPath = MMKVPath_t2String(dstPath);
+        MMKVInfo("skip copying identical file [%s] to [%s]", utf8SrcPath.c_str(), utf8DstPath.c_str());
+        return true;
+    }
     // Don't truncate on open: CREATE_ALWAYS fails with ERROR_USER_MAPPED_FILE (1224) while
     // another process keeps the destination mapped, even when the sizes are equal.
     // copyFileContent() below only truncates when the source is shorter than the destination.

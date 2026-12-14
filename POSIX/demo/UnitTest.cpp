@@ -26,6 +26,7 @@
 #include "aes/AESCrypt.h"
 #include "crc32/Checksum.h"
 #include "MemoryFile.h"
+#include "MMKV_IO.h"
 #include "MMKVMetaInfo.hpp"
 #include <algorithm>
 #include <array>
@@ -1400,6 +1401,56 @@ void testRestoreAllNonCanonicalRoot(const string &rootDir) {
     printf("test restoreAll non-canonical root: passed\n");
 }
 
+void testRestoreSpecialSymlinkNoSelfTruncate(const string &rootDir) {
+    const string dstRoot = rootDir + "/self-restore-dst";
+    const string srcRoot = rootDir + "/self-restore-src";
+    std::filesystem::remove_all(dstRoot);
+    std::filesystem::remove_all(srcRoot);
+    assert(mkPath(dstRoot));
+    assert(mkPath(srcRoot));
+
+    auto sp = MMKV::mmkvWithID("a/b", MMKV_SINGLE_PROCESS, nullptr, &dstRoot);
+    assert(sp);
+    bool setSp = sp->set("keep-special", "k");
+    assert(setSp);
+    sp->sync(MMKV_SYNC);
+    sp->close();
+
+    auto direct = MMKV::mmkvWithID("direct", MMKV_SINGLE_PROCESS, nullptr, &dstRoot);
+    assert(direct);
+    bool setDirect = direct->set("keep-direct", "k");
+    assert(setDirect);
+    direct->sync(MMKV_SYNC);
+    direct->close();
+
+    int link1 = symlink((dstRoot + "/" + SPECIAL_CHARACTER_DIRECTORY_NAME).c_str(),
+                        (srcRoot + "/" + SPECIAL_CHARACTER_DIRECTORY_NAME).c_str());
+    int link2 = symlink((dstRoot + "/direct").c_str(), (srcRoot + "/direct").c_str());
+    int link3 = symlink((dstRoot + "/direct.crc").c_str(), (srcRoot + "/direct.crc").c_str());
+    assert(link1 == 0 && link2 == 0 && link3 == 0);
+
+    MMKV::restoreAllFromDirectory(srcRoot, &dstRoot);
+
+    sp = MMKV::mmkvWithID("a/b", MMKV_SINGLE_PROCESS, nullptr, &dstRoot);
+    direct = MMKV::mmkvWithID("direct", MMKV_SINGLE_PROCESS, nullptr, &dstRoot);
+    string val;
+    bool gotSp = sp && sp->getString("k", val);
+    assert(gotSp && val == "keep-special");
+    bool gotDirect = direct && direct->getString("k", val);
+    assert(gotDirect && val == "keep-direct");
+
+    // Also verify cached self-restore leaves data intact
+    MMKV::restoreAllFromDirectory(srcRoot, &dstRoot);
+    gotDirect = direct->getString("k", val);
+    assert(gotDirect && val == "keep-direct");
+    sp->close();
+    direct->close();
+
+    std::filesystem::remove_all(dstRoot);
+    std::filesystem::remove_all(srcRoot);
+    printf("test restore special symlink no self-truncate: passed\n");
+}
+
 void testRemove(MMKV *mmkv) {
     auto ret = mmkv->set(true, "bool_1");
     ret &= mmkv->set(numeric_limits<int32_t>::max(), "int_1");
@@ -1505,4 +1556,5 @@ int main(int argc, char *argv[]) {
     testFirstWriteAfterReopenOverloads();
     testReadOnlyDoesNotDeleteCorruptedFile(rootDir);
     testRestoreAllNonCanonicalRoot(rootDir);
+    testRestoreSpecialSymlinkNoSelfTruncate(rootDir);
 }

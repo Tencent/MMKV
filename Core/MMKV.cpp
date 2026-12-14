@@ -1370,6 +1370,10 @@ bool MMKV::backupOneToDirectory(const string &mmapKey, const MMKVPath_t &dstPath
     if (!g_instanceLock) {
         return false;
     }
+    if (sameDirectory(srcPath, dstPath)) {
+        MMKVInfo("skip backing up identical file [%s]", MMKVPath_t2String(srcPath).c_str());
+        return true;
+    }
     // we have to lock the creation of MMKV instance, regardless of in cache or not
     SCOPED_LOCK(g_instanceLock);
     MMKV *kv = nullptr;
@@ -1389,6 +1393,10 @@ bool MMKV::backupOneToDirectory(const string &mmapKey, const MMKVPath_t &dstPath
     }
     // get one in cache, do it the easy way
     if (kv) {
+        if (sameDirectory(kv->m_path, dstPath)) {
+            MMKVInfo("skip backing up identical cached file [%s]", MMKVPath_t2String(kv->m_path).c_str());
+            return true;
+        }
         const auto &srcUTF8Path = MMKVPath_t2String(srcPath);
         const auto &dstUTF8Path = MMKVPath_t2String(dstPath);
         MMKVInfo("backup one cached mmkv[%s] from [%s] to [%s]", mmapKey.c_str(), srcUTF8Path.c_str(),
@@ -1487,8 +1495,8 @@ size_t MMKV::backupAllToDirectory(const MMKVPath_t &dstDir, const MMKVPath_t *sr
     auto count = backupAllToDirectory(dstDir, *rootPath, false);
 
     auto specialSrcDir = *rootPath + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
-    if (isFileExist(specialSrcDir)) {
-        auto specialDstDir = dstDir + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
+    auto specialDstDir = dstDir + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
+    if (isFileExist(specialSrcDir) && !sameDirectory(specialSrcDir, specialDstDir)) {
         count += backupAllToDirectory(specialDstDir, specialSrcDir, true);
     }
     return count;
@@ -1536,6 +1544,10 @@ bool MMKV::restoreOneFromDirectory(const string &mmapKey, const MMKVPath_t &srcP
     if (!g_instanceLock || !isValidRestoreSource(srcPath)) {
         return false;
     }
+    if (sameDirectory(srcPath, dstPath)) {
+        MMKVInfo("skip restoring identical file [%s]", MMKVPath_t2String(srcPath).c_str());
+        return true;
+    }
     // we have to lock the creation of MMKV instance, regardless of in cache or not
     SCOPED_LOCK(g_instanceLock);
     MMKV *kv = nullptr;
@@ -1555,6 +1567,10 @@ bool MMKV::restoreOneFromDirectory(const string &mmapKey, const MMKVPath_t &srcP
     }
     // get one in cache, do it the easy way
     if (kv) {
+        if (sameDirectory(srcPath, kv->m_path)) {
+            MMKVInfo("skip restoring identical cached file [%s]", MMKVPath_t2String(srcPath).c_str());
+            return true;
+        }
         const auto &srcUTF8Path = MMKVPath_t2String(srcPath);
         const auto &dstUTF8Path = MMKVPath_t2String(dstPath);
         MMKVInfo("restore one cached mmkv[%s] from [%s] to [%s]", mmapKey.c_str(), srcUTF8Path.c_str(),
@@ -1664,8 +1680,8 @@ size_t MMKV::restoreAllFromDirectory(const MMKVPath_t &srcDir, const MMKVPath_t 
     auto count = restoreAllFromDirectory(srcDir, *rootPath, true);
 
     auto specialSrcDir = srcDir + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
-    if (isFileExist(specialSrcDir)) {
-        auto specialDstDir = *rootPath + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
+    auto specialDstDir = *rootPath + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
+    if (isFileExist(specialSrcDir) && !sameDirectory(specialSrcDir, specialDstDir)) {
         count += restoreAllFromDirectory(specialSrcDir, specialDstDir, true);
     }
     return count;

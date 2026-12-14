@@ -632,6 +632,11 @@ bool copyFile(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
 }
 
 bool copyFileContent(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
+    std::error_code error;
+    if (fs::equivalent(fs::path(srcPath), fs::path(dstPath), error) && !error) {
+        MMKVInfo("skip copying identical file [%s] to [%s]", srcPath.c_str(), dstPath.c_str());
+        return true;
+    }
     File dstFile(dstPath, OpenFlag::WriteOnly | OpenFlag::Create | OpenFlag::Truncate);
     if (!dstFile.isFileValid()) {
         return false;
