@@ -1,4 +1,9 @@
 # MMKV for Flutter Change Log
+## v2.5.0 / 2026-12-15
+* Added `getExpireTimeForKey(key)` on all supported platforms. It returns the stored expiration time in Unix seconds, or `0` for missing or non-expiring keys or when expiration is disabled. The query leaves expired entries in place.
+* Updated the native libraries and platform interface to MMKV v2.5.0. Filtered key lists and counts now exclude keys that expired after a full writeback.
+* Raised the minimum iOS deployment target to 15.0.
+
 ## v2.4.3 / 2026-10-16
 * Keep up with MMKV native libraries v2.4.3, including encryption, expiration, import, and file-recovery fixes.
 * Android: Prevent a plugin detach crash when the native library is unavailable for the device ABI ([#1687](https://github.com/tencent/mmkv/pull/1687)).

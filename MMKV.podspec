@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
 
   s.name         = "MMKV"
-  s.version      = "2.4.3"
+  s.version      = "2.5.0"
   s.summary      = "MMKV is a cross-platform key-value storage framework developed by WeChat."
 
   s.description  = <<-DESC
@@ -14,7 +14,7 @@ Pod::Spec.new do |s|
   s.license      = { :type => "BSD 3-Clause", :file => "LICENSE.TXT"}
   s.author       = { "guoling" => "guoling@tencent.com" }
 
-  s.ios.deployment_target = "13.0"
+  s.ios.deployment_target = "15.0"
   s.osx.deployment_target = "10.15"
   s.tvos.deployment_target = "13.0"
   s.visionos.deployment_target = "1.0"
@@ -37,7 +37,7 @@ Pod::Spec.new do |s|
     "DEFINES_MODULE" => "YES",
   }
 
-  s.dependency 'MMKVCore', '~> 2.4.3'
+  s.dependency 'MMKVCore', '~> 2.5.0'
 
 end
 

@@ -1,4 +1,7 @@
 # MMKV Platform Android Change Log
+## v2.5.0 / 2026-12-15
+* Updated to MMKV v2.5.0 to support `getExpireTimeForKey` and fix a race during concurrent initialization from Android and Flutter.
+
 ## v2.4.3 / 2026-10-16
 * Keep up with native lib v2.4.3.
 * Prevent a plugin detach crash when `libmmkv.so` is unavailable for the device ABI ([#1687](https://github.com/tencent/mmkv/pull/1687)).

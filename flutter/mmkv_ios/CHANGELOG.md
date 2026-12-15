@@ -1,4 +1,9 @@
 # MMKV Platform iOS Change Log
+## v2.5.0 / 2026-12-15
+* Added the `getExpireTimeForKey` bridge for iOS and macOS.
+* Raised the minimum iOS deployment target to 15.0.
+* Updated to MMKV v2.5.0 to prevent key corruption during concurrent writes to separate encrypted stores and temporary file collisions during backups.
+
 ## v2.4.3 / 2026-10-16
 * Keep up with native lib v2.4.3 encryption, expiration, import, and file-recovery fixes.
 

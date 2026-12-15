@@ -1,4 +1,8 @@
 # MMKV Platform Windows Change Log
+## v2.5.0 / 2026-12-15
+* Added the `getExpireTimeForKey` bridge and updated to MMKV v2.5.0.
+* Fixed restores over mapped files and a file-size conversion that affected copies at the 2 GiB boundary.
+
 ## v2.4.3 / 2026-10-16
 * Keep up with native lib v2.4.3.
 * Require complete whole-file reads and zero-fill writes in the native library.

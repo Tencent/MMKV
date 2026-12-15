@@ -1,4 +1,32 @@
 # MMKV Change Log
+## v2.5.0 / 2026-12-15
+
+You can now check when a key expires without reading its value or removing an expired entry. This release also fixes expiration filtering, concurrent initialization, and platform-specific issues with encrypted writes and restores.
+
+### Compatibility
+* The minimum deployment targets have increased from iOS 13.0 to **iOS 15.0** and from watchOS 6.0 to **watchOS 9.0**.
+* Custom implementations and mocks of the Go `MMKV` interface now need `GetExpireTimeForKey(key string) uint32`.
+
+### Changes for All Platforms
+* **Feature:** `getExpireTimeForKey` returns the stored expiration time in Unix seconds, or `0` if expiration is disabled, the key is missing, or the key never expires. Expired entries retain their timestamp until removed.
+  * Available in C++, Android, Objective-C, KMP, Flutter, HarmonyOS NEXT, and Python. Use `expireTime(forKey:)` in Swift, `GetExpireTimeForKey` in Go, and `mmkv_get_expire_time_for_key` in C.
+* **Fix:** Filtered key lists and counts now exclude keys that expired after a previous full writeback ([#1704](https://github.com/tencent/mmkv/pull/1704)).
+* **Fix:** `set()` now returns `false` on read-only stores and leaves existing values intact ([#1700](https://github.com/tencent/mmkv/pull/1700)).
+* **Fix:** Removed a race during namespace initialization. Log handlers can now request a namespace during startup without deadlocking.
+
+### Android and HarmonyOS NEXT
+* **Fix:** Native and Flutter callers now share a lock when initializing the temporary directory, preventing a double free ([#1703](https://github.com/tencent/mmkv/pull/1703)).
+* **Android:** Fixed the parcel layout for unencrypted `ParcelableMMKV` instances by writing the null encryption key expected by the reader ([#1705](https://github.com/tencent/mmkv/pull/1705)).
+
+### Apple platforms
+* **Fix:** Prevented concurrent writes to separate encrypted stores from corrupting keys through shared AES state ([#1698](https://github.com/tencent/mmkv/issues/1698)).
+* **Fix:** Prevented simultaneous backups from overwriting each other's temporary files.
+* **Fix:** Preserved embedded NUL characters in keys returned by the C++ `allKeys()` API on Apple platforms ([#1707](https://github.com/tencent/mmkv/issues/1707)).
+
+### Win32
+* **Fix:** Corrected file creation and truncation flags. Restores now complete when another process has the destination mapped, even if Windows prevents shrinking the file ([#1697](https://github.com/tencent/mmkv/pull/1697)).
+* **Fix:** Removed a file-size conversion that could cause copies to fail at the 2 GiB boundary.
+
 ## v2.4.3 / 2026-10-16
 
 This is a bugfix release based on v2.4.2, focused on encryption, expiration, imports, and file recovery. It also adds Android KMP initialization without an explicit Context and non-expired-key enumeration on Apple platforms.

@@ -1,4 +1,7 @@
 # MMKV Platform OHOS Change Log
+## v2.5.0 / 2026-12-15
+* Updated to MMKV v2.5.0 to support `getExpireTimeForKey` and fix a race during concurrent initialization from ArkTS and Flutter.
+
 ## v2.4.3 / 2026-10-16
 * Keep up with native lib v2.4.3.
 * Validate ArrayBuffer slice bounds and typed-array alignment in the native library.

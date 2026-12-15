@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
 
   s.name         = "MMKVWatchExtension"
-  s.version      = "2.4.3"
+  s.version      = "2.5.0"
   s.summary      = "MMKV is a cross-platform key-value storage framework developed by WeChat."
   s.module_name  = "MMKVWatchExtension"
 
@@ -15,7 +15,7 @@ Pod::Spec.new do |s|
   s.license      = { :type => "BSD 3-Clause", :file => "LICENSE.TXT"}
   s.author       = { "guoling" => "guoling@tencent.com" }
 
-  s.watchos.deployment_target = "6.0"
+  s.watchos.deployment_target = "9.0"
 
   s.source       = { :git => "https://github.com/Tencent/MMKV.git", :tag => "v#{s.version}" }
   s.source_files =  "iOS/MMKV/MMKV", "iOS/MMKV/MMKV/*.{h,mm,hpp}"
@@ -35,7 +35,7 @@ Pod::Spec.new do |s|
     'EXCLUDED_ARCHS[sdk=watchos*]' => 'armv7k',
   }
 
-  s.dependency 'MMKVCore', '~> 2.4.3'
+  s.dependency 'MMKVCore', '~> 2.5.0'
 
 end
 

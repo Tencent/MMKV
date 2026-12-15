@@ -40,7 +40,7 @@ class MMKVSmokeTest {
     @Test
     fun releaseVersionMatchesPublishedVersion() {
         MMKVTestEnv.initialize()
-        assertEquals("v2.4.3", MMKV.version())
+        assertEquals("v2.5.0", MMKV.version())
     }
 
     @Test

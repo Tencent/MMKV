@@ -1,4 +1,9 @@
 # MMKV for HarmonyOS NEXT Change Log
+## v2.5.0 / 2026-12-15
+* Added `getExpireTimeForKey(key)` to read the stored expiration time in Unix seconds. The query leaves expired entries in place.
+* Fixed concurrent initialization of the temporary directory in the native and Flutter bridges.
+* Updated to MMKV Core v2.5.0 with fixes for expiration filtering after writeback and writes to read-only stores.
+
 ## v2.4.3 / 2026-10-16
 * Keep up with MMKV Core v2.4.3 encryption, expiration, import, and file-recovery fixes.
 * Validate ArrayBuffer slice ranges, backing-buffer bounds, and typed-array alignment before accessing memory.
