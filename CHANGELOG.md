@@ -1,31 +1,53 @@
 # MMKV Change Log
-## v2.5.0 / 2026-12-15
+## v2.5.0 / 2026-12-16
 
-You can now check when a key expires without reading its value or removing an expired entry. This release also fixes expiration filtering, concurrent initialization, and platform-specific issues with encrypted writes and restores.
+You can now check when a key expires without reading its value or removing an expired entry. This release also adds optional IV rotation for encrypted stores, improves backup safety, and raises the minimum iOS and watchOS versions.
 
 ### Compatibility
-* The minimum deployment targets have increased from iOS 13.0 to **iOS 15.0** and from watchOS 6.0 to **watchOS 9.0**.
-* Custom implementations and mocks of the Go `MMKV` interface now need `GetExpireTimeForKey(key string) uint32`.
+* The minimum supported versions are now **iOS 15.0** and **watchOS 9.0**.
+* The Go binding now enforces the existing 64-bit requirement at build time. If you implement or mock the Go `MMKV` interface, add `GetExpireTimeForKey(key string) uint32`.
+* On Android and HarmonyOS NEXT, `NativeBuffer.pointer` and `NativeBuffer.size` are now read-only. Remove assignments to these fields before upgrading.
+* The static C++ backup and restore methods now require initialization, even with an explicit path. If you use a named namespace, you can call its methods directly.
+
+### Security and Data Integrity
+* Enable `rotateIVOnFirstWrite` (`RotateIVOnFirstWrite` in Go) to reduce the risk of reusing an initialization vector (IV) after restoring an encrypted snapshot. This option is off by default. It rewrites the entire store with a fresh IV on the first write after each load.
+* MMKV uses AES-CFB for confidentiality. Even with IV rotation enabled, someone with write access can still tamper with the files or roll them back to an earlier version.
+* Backups and restores now skip copies when both paths point to the same file, preventing data loss.
+* MMKV now rejects store IDs that would cause a conflict between data and `.crc` metadata files. If you open `cache` and `cache.crc` in the same directory, the second call returns `nullptr` in C++.
+* Read-only stores no longer delete or rename files during disk error checks. On non-Windows platforms, these checks no longer mistake end-of-file for disk corruption.
+* On Apple platforms, `getObjectOfClass:forKey:` (`object(of:forKey:)` in Swift) now returns `nil` if the decoded object is incompatible with the requested class.
 
 ### Changes for All Platforms
-* **Feature:** `getExpireTimeForKey` returns the stored expiration time in Unix seconds, or `0` if expiration is disabled, the key is missing, or the key never expires. Expired entries retain their timestamp until removed.
-  * Available in C++, Android, Objective-C, KMP, Flutter, HarmonyOS NEXT, and Python. Use `expireTime(forKey:)` in Swift, `GetExpireTimeForKey` in Go, and `mmkv_get_expire_time_for_key` in C.
-* **Fix:** Filtered key lists and counts now exclude keys that expired after a previous full writeback ([#1704](https://github.com/tencent/mmkv/pull/1704)).
-* **Fix:** `set()` now returns `false` on read-only stores and leaves existing values intact ([#1700](https://github.com/tencent/mmkv/pull/1700)).
-* **Fix:** Removed a race during namespace initialization. Log handlers can now request a namespace during startup without deadlocking.
+* `getExpireTimeForKey` returns the stored expiration time in Unix seconds. Expired entries keep their timestamp until removed. The result is `0` for missing or non-expiring keys or when expiration is disabled.
+  * Use `expireTime(forKey:)` in Swift, `GetExpireTimeForKey` in Go, and `mmkv_get_expire_time_for_key` in C.
+* Key lists and counts now consistently exclude expired keys when expiration filtering is enabled ([#1704](https://github.com/tencent/mmkv/pull/1704)).
+* `set()` now returns `false` on read-only stores and leaves existing values intact ([#1700](https://github.com/tencent/mmkv/pull/1700)).
+* Fixed a race when opening namespaces concurrently and a startup hang when a log handler opens a namespace.
+* `MMKV::isFileValid(id)` now returns `false` when the default root is unset, fixing a crash on Linux. For a store in a named namespace, use `ns.isFileValid(id)`.
+
+### Backups and restores on non-Windows platforms
+* Fixed a bug that could overwrite another file if the backup destination file was a symbolic link.
+* Bulk backups and restores now find stores even when directory listings omit file types. They follow symbolic links to regular files and skip broken links.
 
 ### Android and HarmonyOS NEXT
-* **Fix:** Native and Flutter callers now share a lock when initializing the temporary directory, preventing a double free ([#1703](https://github.com/tencent/mmkv/pull/1703)).
-* **Android:** Fixed the parcel layout for unencrypted `ParcelableMMKV` instances by writing the null encryption key expected by the reader ([#1705](https://github.com/tencent/mmkv/pull/1705)).
+* Fixed a crash when native code and Flutter initialize MMKV at the same time ([#1703](https://github.com/tencent/mmkv/pull/1703)).
+* On Android, unencrypted `ParcelableMMKV` instances now work correctly when passed between processes ([#1705](https://github.com/tencent/mmkv/pull/1705)).
+* Fixed a stack overflow on Android when MMKV logged messages from native threads that were not attached to the JVM.
 
 ### Apple platforms
-* **Fix:** Prevented concurrent writes to separate encrypted stores from corrupting keys through shared AES state ([#1698](https://github.com/tencent/mmkv/issues/1698)).
-* **Fix:** Prevented simultaneous backups from overwriting each other's temporary files.
-* **Fix:** Preserved embedded NUL characters in keys returned by the C++ `allKeys()` API on Apple platforms ([#1707](https://github.com/tencent/mmkv/issues/1707)).
+* Fixed key corruption when writing to separate encrypted stores concurrently ([#1698](https://github.com/tencent/mmkv/issues/1698)).
+* Fixed a conflict that could cause simultaneous backups to fail.
+* The C++ `allKeys()` API now preserves embedded NUL characters in keys ([#1707](https://github.com/tencent/mmkv/issues/1707)).
+
+### Go and Python
+* In Go, `RemoveKeys` now accepts a `nil` or empty slice without panicking.
+* In Python, `getBytes()` now returns `b""` for a stored empty byte string, even when you supply a different default for missing keys.
 
 ### Win32
-* **Fix:** Corrected file creation and truncation flags. Restores now complete when another process has the destination mapped, even if Windows prevents shrinking the file ([#1697](https://github.com/tencent/mmkv/pull/1697)).
-* **Fix:** Removed a file-size conversion that could cause copies to fail at the 2 GiB boundary.
+* Restores now work when another process has the destination file mapped ([#1697](https://github.com/tencent/mmkv/pull/1697)).
+* Fixed a crash on subsequent writes if Windows failed to expand or shrink a store.
+* Fixed a failure when copying files of 2 GiB or larger.
+* Drive roots such as `C:\` now work as namespace roots and backup destinations.
 
 ## v2.4.3 / 2026-10-16
 

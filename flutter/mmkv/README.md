@@ -29,7 +29,7 @@ dependencies:
   mmkv: "^2.5.0"
 ```
 
-If your app also depends on the native MMKV library, upgrade it to v2.5.0 for `getExpireTimeForKey` support.
+If your app also depends on native MMKV, upgrade that dependency to **v2.5.0**. Flutter requires the updated native API to open stores, even if you leave `rotateIVOnFirstWrite` disabled and never call `getExpireTimeForKey`.
 
 #### iOS  
 MMKV v2.5.0 requires iOS 15.0 or later.

@@ -1,6 +1,7 @@
 # MMKV Platform Interface Change Log
-## v2.5.0 / 2026-12-15
-* Added `getExpireTimeForKeyFunc()` and its FFI implementation to read unsigned 32-bit expiration timestamps.
+## v2.5.0 / 2026-12-16
+* Custom platform implementations must accept `rotateIVOnFirstWrite` as the final argument of the functions returned by `getMMKVWithIDFunc()` and `getDefaultMMKVFunc()`.
+* Added `getExpireTimeForKeyFunc()` so platform implementations can return a key's expiration time in Unix seconds.
 
 ## v2.4.0 / 2026-03-18
 * Add `onMMKVContentLoadSuccessfully` to `MMKVHandler`.
