@@ -223,6 +223,35 @@ struct Index {
     kv.checkContentChanged();
     kv.clearAll();
     hilog.info(0, 'mmkvdemo', 'clearAll(), allKeys = %{public}s', ArrayToString(kv.allKeys()));
+    kv.close();
+
+    kv = MMKV.mmkvWithConfig(mmapID, {
+      mode: mode, cryptKey: cryptKey, rootPath: rootPath, expectedCapacity: expectedCapacity,
+      enableKeyExpire: true, rotateIVOnFirstWrite: true
+    });
+    kv.encodeBool('permanent', true);
+    kv.encodeString('expiring', 'This value will be replaced before reload');
+    const before = Math.floor(Date.now() / 1000);
+    kv.encodeString('expiring', 'value', MMKV.ExpireInMinute);
+    const after = Math.floor(Date.now() / 1000);
+    const expiresAt = kv.getExpireTimeForKey('expiring');
+    hilog.info(0, 'mmkvdemo', 'getExpireTimeForKey(expiring) = %{public}d', expiresAt);
+    if (expiresAt < before + MMKV.ExpireInMinute || expiresAt > after + MMKV.ExpireInMinute ||
+      kv.getExpireTimeForKey('permanent') !== MMKV.ExpireNever) {
+      hilog.error(0, 'mmkvdemo', 'Unexpected key expiration time');
+    }
+
+    // Rotating the IV on the first encrypted write compacts away the replaced value.
+    const sizeBeforeReload = kv.actualSize();
+    kv.clearMemoryCache();
+    if (!kv.encodeBool('new', true) || (cryptKey && kv.actualSize() >= sizeBeforeReload)) {
+      hilog.error(0, 'mmkvdemo', 'Expected a full writeback on the first encrypted write after reload');
+    }
+    kv.clearMemoryCache();
+    if (kv.decodeString('expiring') !== 'value' || kv.getExpireTimeForKey('expiring') !== expiresAt ||
+      !kv.decodeBool('permanent') || !kv.decodeBool('new')) {
+      hilog.error(0, 'mmkvdemo', 'Values or expiration changed after reload');
+    }
 
     kv.close();
     hilog.info(0, 'mmkvdemo', 'isFileValue %{public}s', MMKV.isFileValid(mmapID, rootPath));
