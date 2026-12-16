@@ -61,7 +61,7 @@ string to_string(const vector<T> &arr, const char* sp = ", ") {
 
 void containerTest(MMKV *mmkv, bool decodeOnly);
 
-void functionalTest(MMKV *mmkv, bool decodeOnly) {
+void functionalTest(MMKV *mmkv, bool decodeOnly, const MMKVPath_t *rootPath = nullptr) {
     if (!decodeOnly) {
         mmkv->set(true, "bool");
     }
@@ -136,7 +136,7 @@ void functionalTest(MMKV *mmkv, bool decodeOnly) {
     //kv.clearAll();
     mmkv->clearMemoryCache();
     cout << "allKeys: " << ::to_string(mmkv->allKeys()) << endl;
-    cout << "isFileValid[" << mmkv->mmapID() + "]: " << MMKV::isFileValid(mmkv->mmapID()) << endl;
+    cout << "isFileValid[" << mmkv->mmapID() + "]: " << MMKV::isFileValid(mmkv->mmapID(), rootPath) << endl;
 }
 
 void containerTest(MMKV *mmkv, bool decodeOnly) {
@@ -1307,7 +1307,7 @@ void testNameSpace() {
     string root = "/tmp/mmkv_namespace";
     auto ns = MMKV::nameSpace(root);
     auto kv = ns.mmkvWithID("test_namespace");
-    functionalTest(kv, false);
+    functionalTest(kv, false, &root);
 }
 
 void testImport() {
@@ -1340,7 +1340,7 @@ void testImport() {
 
 MMKV* testMMKV(const string& mmapID, const string* cryptKey, bool aes256, bool decodeOnly, const string* rootPath) {
     MMKV* kv = MMKV::mmkvWithID(mmapID, MMKV_SINGLE_PROCESS, cryptKey, rootPath, 0, aes256);
-    functionalTest(kv, decodeOnly);
+    functionalTest(kv, decodeOnly, rootPath);
     return kv;
 }
 

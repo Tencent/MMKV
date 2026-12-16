@@ -491,8 +491,15 @@ size_t getPageSize() {
 }
 
 extern MMKVPath_t absolutePath(const MMKVPath_t &path) {
-    fs::path relative_path(path);
-    fs::path absolute_path = fs::absolute(relative_path);
+    if (path.empty()) {
+        return {};
+    }
+    std::error_code error;
+    auto absolute_path = fs::absolute(path, error);
+    if (error) {
+        MMKVError("fail to make path %s absolute, error: %s", path.c_str(), error.message().c_str());
+        return {};
+    }
     try {
         fs::path normalized = fs::weakly_canonical(absolute_path);
         return normalized.string();

@@ -309,7 +309,8 @@ class MMKV_EXPORT MMKV {
     void syncOutputAfterTruncateFailure();
 
 public:
-    // call this before getting any MMKV instance
+    // Set the default root before using APIs that omit the root path.
+    // A named namespace can be used independently of the default root.
     static void initializeMMKV(const MMKVPath_t &rootDir, MMKVLogLevel logLevel = MMKVLogInfo, mmkv::MMKVHandler *handler = nullptr);
 
     // a generic purpose instance
@@ -350,7 +351,8 @@ public:
     // get a namespace with custom root dir
     static mmkv::NameSpace nameSpace(const MMKVPath_t &rootDir);
 
-    // identical with the original MMKV with the global root dir
+    // Before initializeMMKV(), this returns an unavailable namespace with an empty root.
+    // Request the default namespace again after initialization.
     static mmkv::NameSpace defaultNameSpace();
 
     // you can call this on application termination, it's totally fine if you don't call
@@ -657,6 +659,8 @@ public:
 
     static const MMKVPath_t &getRootDir();
 
+    // Backup and restore require initializeMMKV() or a named namespace.
+    // Before the default root is set, supply an explicit root or use the namespace methods.
     // backup one MMKV instance from srcDir to dstDir
     // if srcDir is null, then backup from the root dir of MMKV
     static bool backupOneToDirectory(const std::string &mmapID, const MMKVPath_t &dstDir, const MMKVPath_t *srcDir = nullptr);
@@ -686,7 +690,7 @@ public:
     // pass MMKVLogNone to disable all logging
     static void setLogLevel(MMKVLogLevel level);
 
-    // detect if the MMKV file is valid or not
+    // An omitted path selects the default root. Returns false if no root is available.
     // Note: Don't use this to check the existence of the instance, the return value is undefined if the file was never created.
     static bool isFileValid(const std::string &mmapID, const MMKVPath_t *relatePath = nullptr);
 

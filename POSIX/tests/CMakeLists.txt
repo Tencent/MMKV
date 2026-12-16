@@ -18,6 +18,14 @@
 # limitations under the License.
 #
 
+if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(TestNameSpace TestNameSpace.cpp)
+    target_compile_definitions(TestNameSpace PRIVATE FORCE_POSIX)
+    target_link_libraries(TestNameSpace core pthread)
+    set_target_properties(TestNameSpace PROPERTIES CXX_STANDARD 20)
+    add_test(NAME TestNameSpace COMMAND TestNameSpace)
+endif()
+
 # This regression uses GNU-compatible linker wrapping of time().
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(TestKeyExpiration TestKeyExpiration.cpp)

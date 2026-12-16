@@ -26,6 +26,8 @@
 
 MMKV_NAMESPACE_BEGIN
 
+// A null argument selects the default root. A null result means no usable root.
+const MMKVPath_t *resolveStorageRoot(const MMKVPath_t *rootPath);
 std::string mmapedKVKey(const std::string &mmapID, const MMKVPath_t *rootPath = nullptr, bool alreadyAbsolute = false);
 std::string legacyMmapedKVKey(const std::string &mmapID, const MMKVPath_t *rootPath = nullptr);
 #ifndef MMKV_ANDROID

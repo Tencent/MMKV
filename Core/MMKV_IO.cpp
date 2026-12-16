@@ -63,7 +63,6 @@ namespace fs = std::filesystem;
 using KVHolderRet_t = std::pair<bool, KeyValueHolder>;
 extern ThreadLock *g_instanceLock;
 extern unordered_map<string, MMKV *> *g_instanceDic;
-extern MMKVPath_t g_realRootDir;
 
 MMKV_NAMESPACE_BEGIN
 
@@ -1794,9 +1793,6 @@ size_t MMKV::importFrom(MMKV *src) {
 }
 
 static std::pair<MMKVPath_t, MMKVPath_t> getStorage(const std::string &mmapID, const MMKVPath_t *relatePath, std::string& realID, std::string& mmapKey) {
-    relatePath = relatePath ? relatePath : &g_realRootDir;
-    auto ns = MMKV::nameSpace(*relatePath);
-    relatePath = &ns.getRootDir();
 #ifdef MMKV_ANDROID
     auto migrateStatus = tryMigrateLegacyMMKVFile(mmapID, relatePath, true);
     if (migrateStatus == MigrateStatus::NoneExist) {
@@ -1830,7 +1826,8 @@ static std::pair<MMKVPath_t, MMKVPath_t> getStorage(const std::string &mmapID, c
 }
 
 bool MMKV::isFileValid(const string &mmapID, const MMKVPath_t *relatePath) {
-    if (!g_instanceLock) {
+    relatePath = resolveStorageRoot(relatePath);
+    if (!relatePath) {
         return false;
     }
     SCOPED_LOCK(g_instanceLock);
@@ -1877,7 +1874,8 @@ bool MMKV::isFileValid(const string &mmapID, const MMKVPath_t *relatePath) {
 }
 
 bool MMKV::removeStorage(const std::string &mmapID, const MMKVPath_t *relatePath) {
-    if (!g_instanceLock) {
+    relatePath = resolveStorageRoot(relatePath);
+    if (!relatePath) {
         return false;
     }
     SCOPED_LOCK(g_instanceLock);
@@ -1918,7 +1916,8 @@ bool MMKV::removeStorage(const std::string &mmapID, const MMKVPath_t *relatePath
 }
 
 bool MMKV::checkExist(const std::string &mmapID, const MMKVPath_t *relatePath) {
-    if (!g_instanceLock) {
+    relatePath = resolveStorageRoot(relatePath);
+    if (!relatePath) {
         return false;
     }
     SCOPED_LOCK(g_instanceLock);
