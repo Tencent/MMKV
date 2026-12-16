@@ -201,6 +201,8 @@ class MMKVSmokeTest {
             val kv = namespace.mmkvWithID(id)
             assertTrue(kv.encodeString("key", "value"))
             assertTrue(namespace.checkExist(id))
+            assertTrue(namespace.isFileValid(id))
+            assertFalse(MMKV.checkExist(id))
             assertEquals("value", namespace.mmkvWithID(id).decodeString("key"))
         } finally {
             namespace.close()

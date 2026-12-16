@@ -19,6 +19,8 @@ fun verifyMMKVConsumer() {
     val namespaced = namespace.mmkvWithID(id)
     check(namespaced.encodeInt("smoke", 42))
     check(namespaced.decodeInt("smoke") == 42)
+    check(namespace.checkExist(id))
+    check(namespace.isFileValid(id))
     namespaced.clearAll()
     namespaced.close()
     namespace.close()

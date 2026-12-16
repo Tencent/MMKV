@@ -99,8 +99,15 @@ export default class EntryAbility extends UIAbility {
     let appCtx = this.context.getApplicationContext();
     let rootDir = appCtx.filesDir + '/mmkv_namespace';
     let ns = MMKV.nameSpace(rootDir);
-    let kv = ns.mmkvWithID('test_namespace');
+    const mmapID = 'test_namespace';
+    let kv = ns.mmkvWithID(mmapID);
     testOneMMKV(kv, false);
+    const exists = ns.checkExist(mmapID);
+    const valid = ns.isFileValid(mmapID);
+    if (!exists || !valid) {
+      hilog.error(0x0000, 'mmkvdemo', '%{public}s checkExist: %{public}s, isFileValid: %{public}s',
+        mmapID, exists, valid);
+    }
     let result = native.TestNativeMMKV(rootDir, 'test_namespace_native');
     hilog.info(0x0000, 'mmkvdemo', 'mmkv native result:%{public}d', result);
   }

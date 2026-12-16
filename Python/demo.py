@@ -285,8 +285,14 @@ def test_namespace():
     root_dir = tempfile.gettempdir() + "/dev/mmkv_namespace"
     ns = mmkv.MMKV.nameSpace(root_dir)
     print("NameSpace: [%s]" % ns.rootDir())
-    kv = ns.mmkvWithID("test_namespace")
+    mmap_id = "test_namespace"
+    kv = ns.mmkvWithID(mmap_id)
     functional_test_imp(kv, False)
+    exists = ns.checkExist(mmap_id)
+    valid = ns.isFileValid(mmap_id)
+    print(mmap_id, "checkExist:", exists, "isFileValid:", valid)
+    assert exists and valid
+
 
 def test_rekey():
     mmap_id = "test/AES_reKey1"

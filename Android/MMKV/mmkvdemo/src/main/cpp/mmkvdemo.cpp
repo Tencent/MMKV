@@ -166,7 +166,6 @@ void functionalTest(MMKV *mmkv, bool decodeOnly) {
     //kv.clearAll();
     mmkv->clearMemoryCache();
     MMKVLog("allKeys: %s\n", ::to_string(mmkv->allKeys()).c_str());
-    MMKVLog("isFileValid[%s]: %d\n", mmkv->mmapID().c_str(), MMKV::isFileValid(mmkv->mmapID()));
 }
 #endif
 static void testNameSpaceInNative(JNIEnv *env, jobject obj, jstring rootDir, jstring mmapID) {
@@ -176,6 +175,7 @@ static void testNameSpaceInNative(JNIEnv *env, jobject obj, jstring rootDir, jst
     auto ns = MMKV::nameSpace(root);
     auto kv = ns.mmkvWithID(id);
     functionalTest(kv, false);
+    MMKVLog("isFileValid[%s]: %d\n", id.c_str(), ns.isFileValid(id));
 #else
     MMKVWarning("ENABLE_MMKV_NATIVE not defined.");
 #endif

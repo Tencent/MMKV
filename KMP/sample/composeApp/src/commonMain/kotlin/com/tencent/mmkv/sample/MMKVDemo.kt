@@ -442,7 +442,11 @@ class MMKVDemo {
         print("count = ${kv.count}")
 
         // checkExist / isFileValid within namespace
-        print("checkExist(ns_test) = ${ns.checkExist(mmapID)}")
+        val exists = ns.checkExist(mmapID)
+        val valid = ns.isFileValid(mmapID)
+        print("checkExist($mmapID) = $exists")
+        print("isFileValid($mmapID) = $valid")
+        check(exists && valid) { "Invalid namespace storage for $mmapID" }
 
         // backup within namespace
         val backupDir = "${MMKV.rootDir()}_ns_backup"
