@@ -90,15 +90,12 @@ MMKV 支持**多进程访问**，更详细的用法参考 [Android Tutorial](htt
 
 从 v2.5.0 起，MMKV 最低支持 iOS 15.0、tvOS 15.0 和 watchOS 9.0。
 
-### 安装引入
-推荐使用 CocoaPods：
+### 使用 Swift Package Manager（SPM）安装
 
-  1. 安装 [CocoaPods](https://guides.CocoaPods.org/using/getting-started.html)；
-  2. 打开命令行, `cd` 到你的项目工程目录, 输入 `pod repo update` 让 CocoaPods 感知最新的 MMKV 版本；
-  3. 打开 Podfile, 添加 `pod 'MMKV'` 到你的 app target 里面；
-  4. 在命令行输入 `pod install`；
-  5. 用 Xcode 打开由 CocoaPods 自动生成的 `.xcworkspace` 文件；
-  6. 添加头文件 `#import <MMKV/MMKV.h>`，就可以愉快地开始你的 MMKV 之旅了。
+1. 在 Xcode 中选择 **File → Add Package Dependencies…**，输入 `https://github.com/Tencent/MMKV.git`。
+2. 选择 **Up to Next Major Version**，将最低版本设为[最新发布的版本](https://github.com/Tencent/MMKV/releases/latest)。
+3. 点击 **Add Package**，将 `MMKV` 添加到 App 的 target。
+4. 在 Swift 中使用 `import MMKV`，在 Objective-C 中使用 `#import <MMKV/MMKV.h>`。
 
 更多安装指引参考 [iOS/macOS Setup](https://github.com/Tencent/MMKV/wiki/iOS_setup_cn)。
 
