@@ -699,8 +699,23 @@ func (kv ctorMMKV) RemoveKeys(keys []string) {
 	if len(keys) == 0 {
 		return
 	}
-	keyArray := (*C.struct_GoStringWrap)(unsafe.Pointer(&keys[0]))
-	C.removeValuesForKeys(unsafe.Pointer(kv), keyArray, C.uint64_t(len(keys)))
+	// A []string can't be passed to C: its elements point to Go memory, which cgo forbids.
+	// Copy the keys into C memory instead.
+	count := len(keys)
+	keyArray := (*C.struct_GoStringWrap)(C.calloc(C.size_t(count), C.size_t(unsafe.Sizeof(C.struct_GoStringWrap{}))))
+	if keyArray == nil {
+		return
+	}
+	cKeys := (*[math.MaxInt32 / unsafe.Sizeof(C.struct_GoStringWrap{})]C.struct_GoStringWrap)(unsafe.Pointer(keyArray))[0:count:count]
+	for index, key := range keys {
+		cKeys[index].ptr = C.CString(key)
+		cKeys[index].length = C.int64_t(len(key))
+	}
+
+	C.removeValuesForKeys(unsafe.Pointer(kv), keyArray, C.uint64_t(count))
+
+	C.freeStringArray(keyArray, C.size_t(count))
+	C.free(unsafe.Pointer(keyArray))
 }
 
 func (kv ctorMMKV) Count() uint64 {
