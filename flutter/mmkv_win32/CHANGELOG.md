@@ -1,5 +1,5 @@
 # MMKV Platform Windows Change Log
-## v2.5.0 / 2026-12-16
+## v2.5.0 / 2026-12-17
 * Added `getExpireTimeForKey(key)` to check when a key expires.
 * Added `rotateIVOnFirstWrite` for encrypted stores. Enabling it rewrites the store with a fresh initialization vector on the first write after each load.
 * Restores now work when another process has the destination file mapped.

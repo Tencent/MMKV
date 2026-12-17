@@ -1,10 +1,10 @@
 # MMKV Change Log
-## v2.5.0 / 2026-12-16
+## v2.5.0 / 2026-12-17
 
-You can now check when a key expires without reading its value or removing an expired entry. This release also adds optional IV rotation for encrypted stores, improves backup safety, and raises the minimum iOS and watchOS versions.
+You can now check when a key expires without reading its value or removing an expired entry. This release also adds optional IV rotation for encrypted stores, improves backup safety, and raises the minimum iOS, tvOS, and watchOS versions.
 
 ### Compatibility
-* The minimum supported versions are now **iOS 15.0** and **watchOS 9.0**.
+* The minimum supported versions are now **iOS 15.0**, **tvOS 15.0**, and **watchOS 9.0**.
 * The Go binding now enforces the existing 64-bit requirement at build time. If you implement or mock the Go `MMKV` interface, add `GetExpireTimeForKey(key string) uint32`.
 * On Android and HarmonyOS NEXT, `NativeBuffer.pointer` and `NativeBuffer.size` are now read-only. Remove assignments to these fields before upgrading.
 * The static C++ backup and restore methods now require initialization, even with an explicit path. If you use a named namespace, you can call its methods directly.

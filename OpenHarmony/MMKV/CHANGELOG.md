@@ -1,5 +1,5 @@
 # MMKV for HarmonyOS NEXT Change Log
-## v2.5.0 / 2026-12-16
+## v2.5.0 / 2026-12-17
 * `NativeBuffer.pointer` and `NativeBuffer.size` are now read-only.
 * Enable `rotateIVOnFirstWrite` to reduce the risk of reusing an initialization vector (IV) after restoring an encrypted snapshot. This option is off by default. It rewrites the entire store with a fresh IV on the first write after each load.
 * AES-CFB encryption protects confidentiality. IV rotation does not prevent file tampering or rollback.

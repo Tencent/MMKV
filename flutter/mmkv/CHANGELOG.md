@@ -1,5 +1,5 @@
 # MMKV for Flutter Change Log
-## v2.5.0 / 2026-12-16
+## v2.5.0 / 2026-12-17
 * Raised the minimum iOS deployment target to 15.0.
 * If your app also depends on native MMKV, upgrade it to v2.5.0. Opening a store requires the updated native API even when IV rotation is disabled.
 * Set `rotateIVOnFirstWrite: true` to reduce the risk of reusing an initialization vector (IV) after restoring an encrypted snapshot. This option is off by default. It rewrites the entire store with a fresh IV on the first write after each load.

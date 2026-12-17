@@ -7,7 +7,7 @@ let package = Package(
         .iOS(.v15),
         .macOS(.v10_15),
         .watchOS(.v9),
-        .tvOS(.v13),
+        .tvOS(.v15),
         .visionOS(.v1)
     ],
     products: [
