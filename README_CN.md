@@ -88,7 +88,7 @@ MMKV 支持**多进程访问**，更详细的用法参考 [Android Tutorial](htt
 
 ## iOS/macOS 指南
 
-从 v2.5.0 起，MMKV 最低支持 iOS 15.0 和 watchOS 9.0。
+从 v2.5.0 起，MMKV 最低支持 iOS 15.0、tvOS 15.0 和 watchOS 9.0。
 
 ### 安装引入
 推荐使用 CocoaPods：

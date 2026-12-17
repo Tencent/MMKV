@@ -97,7 +97,7 @@ For more benchmark data, please refer to [our benchmark](https://github.com/Tenc
 
 # MMKV for iOS/macOS
 
-Starting with v2.5.0, MMKV requires iOS 15.0 or later and watchOS 9.0 or later.
+MMKV v2.5.0 raises the minimum supported versions to iOS 15.0, tvOS 15.0, and watchOS 9.0.
 
 ## Features
 
