@@ -56,8 +56,13 @@ Future<void> _testNameSpace() async {
   final path = await getApplicationDocumentsDirectory();
   final rootPath = "${path.path}/mmkv_namespace";
   final ns = MMKV.nameSpace(rootPath);
-  final kv = ns.mmkv("test_namespace");
+  const mmapID = "test_namespace";
+  final kv = ns.mmkv(mmapID);
   _testMMKVImp(kv, false);
+  final exists = ns.checkExist(mmapID);
+  final valid = ns.isFileValid(mmapID);
+  print("$mmapID checkExist: $exists, isFileValid: $valid");
+  assert(exists && valid);
 }
 
 void _testMMKVImp(MMKV mmkv, bool decodeOnly) {

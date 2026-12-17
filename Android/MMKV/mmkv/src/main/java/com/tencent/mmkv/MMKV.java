@@ -415,7 +415,7 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
 
         long handle = getMMKVWithID(mmapID, config.mode, config.cryptKey, config.rootPath, config.expectedCapacity,
                 config.aes256, enableKeyExpire, config.expiredInSeconds, config.enableCompareBeforeSet,
-                recover, config.itemSizeLimit);
+                recover, config.itemSizeLimit, config.rotateIVOnFirstWrite);
 
         return checkProcessMode(handle, mmapID, config.mode);
     }
@@ -452,6 +452,9 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
 
     /**
      * Create an MMKV instance in customize process mode, with an encryption key.
+     * <p>
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      *
      * @param mmapID   The unique ID of the MMKV instance.
      * @param mode     The process mode of the MMKV instance, defaults to {@link #SINGLE_PROCESS_MODE}.
@@ -747,6 +750,9 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
 
     /**
      * Create the default MMKV instance in customize process mode, with an encryption key.
+     * <p>
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      *
      * @param mode     The process mode of the MMKV instance, defaults to {@link #SINGLE_PROCESS_MODE}.
      * @param cryptKey The encryption key of the MMKV instance (no more than 16 bytes).
@@ -794,7 +800,8 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
         int recover = (value == null) ? -1 : value;
 
         long handle = getDefaultMMKV(config.mode, config.cryptKey, config.expectedCapacity, config.aes256,
-                enableKeyExpire, config.expiredInSeconds, config.enableCompareBeforeSet, recover, config.itemSizeLimit);
+                enableKeyExpire, config.expiredInSeconds, config.enableCompareBeforeSet, recover, config.itemSizeLimit,
+                config.rotateIVOnFirstWrite);
 
         return checkProcessMode(handle, "DefaultMMKV", config.mode);
     }
@@ -864,6 +871,9 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
     /**
      * Transform plain text into encrypted text, or vice versa by passing a null encryption key.
      * You can also change existing crypt key with a different cryptKey.
+     * <p>
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      *
      * @param cryptKey The new encryption key (no more than 16 bytes).
      * @return True if success, otherwise False.
@@ -875,6 +885,9 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
     /**
      * Transform plain text into encrypted text, or vice versa by passing a null encryption key.
      * You can also change existing crypt key with a different cryptKey.
+     * <p>
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      *
      * @param cryptKey The new encryption key (no more than 32 bytes).
      * @param aes256 Use AES 256 key length
@@ -1242,6 +1255,16 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
      */
     public boolean containsKey(String key) {
         return containsKey(nativeHandle, key);
+    }
+
+    /**
+     * Get the key's stored expiration time in Unix epoch seconds.
+     *
+     * @return 0 if expiration is disabled, the key is missing, or the key never expires.
+     *         An expired key returns its stored timestamp until it is removed.
+     */
+    public long getExpireTimeForKey(String key) {
+        return getExpireTimeForKey(nativeHandle, key);
     }
 
     /**
@@ -2026,11 +2049,12 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
     native static long
     getMMKVWithID(String mmapID, int mode, @Nullable String cryptKey, @Nullable String rootPath,
                   long expectedCapacity, boolean aes256, int enableKeyExpire, int expiredInSeconds,
-                  boolean enableCompareBeforeSet, int recover, int itemSizeLimit);
+                  boolean enableCompareBeforeSet, int recover, int itemSizeLimit, boolean rotateIVOnFirstWrite);
 
     private native static long getDefaultMMKV(int mode, @Nullable String cryptKey, long expectedCapacity,
                                               boolean aes256, int enableKeyExpire, int expiredInSeconds,
-                                              boolean enableCompareBeforeSet, int recover, int itemSizeLimit);
+                                              boolean enableCompareBeforeSet, int recover, int itemSizeLimit,
+                                              boolean rotateIVOnFirstWrite);
 
     private native static long getMMKVWithAshmemFD(String mmapID, int fd, int metaFD, @Nullable String cryptKey, boolean aes256);
 
@@ -2086,6 +2110,8 @@ public class MMKV implements SharedPreferences, SharedPreferences.Editor {
     private native byte[] decodeBytes(long handle, String key);
 
     private native boolean containsKey(long handle, String key);
+
+    private native long getExpireTimeForKey(long handle, String key);
 
     private native String[] allKeys(long handle, boolean filterExpire);
 

@@ -1,16 +1,18 @@
 # MMKV——基于 mmap 的高性能通用 key-value 组件
 MMKV 是基于 mmap 内存映射的 key-value 组件，底层序列化/反序列化使用 protobuf 实现，性能高，稳定性强。从 2015 年中至今在微信上使用，其性能和稳定性经过了时间的验证。目前已支持 Android / iOS / macOS / Windows / POSIX / HarmonyOS NEXT，并提供实验性的 Kotlin Multiplatform 支持。
 
+> 从 v2.0.0 起，MMKV 在所有平台上均**仅支持 64 位架构**（不再支持 32 位架构；如有 32 位需求，请使用 v1.3.x LTS 版本）。
+
 ## Kotlin Multiplatform 指南
 
-v2.4.3 的 Kotlin Multiplatform 包为实验性功能，目前支持 Android 与 iOS；
+v2.5.0 的 Kotlin Multiplatform 包为实验性功能，目前支持 Android 与 iOS；
 后续版本可能调整 API 或产物结构。在共享模块中引入：
 
 ```kotlin
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("com.tencent:mmkv-kmp:2.4.3")
+            implementation("com.tencent:mmkv-kmp:2.5.0")
         }
     }
 }
@@ -39,8 +41,8 @@ kotlin {
 
 ```gradle
 dependencies {
-    implementation 'com.tencent:mmkv:2.4.3'
-    // replace "2.4.3" with any available version
+    implementation 'com.tencent:mmkv:2.5.0'
+    // replace "2.5.0" with any available version
 }
 ```
 从 v2.0.0 起, MMKV **去掉了 32-bit 架构的支持**、API level 22 及以下的支持, 如有这类需求，请使用 v1.3.x LTS 版本。  
@@ -85,6 +87,9 @@ MMKV 支持**多进程访问**，更详细的用法参考 [Android Tutorial](htt
 更详细的性能对比参考 [Android Benchmark](https://github.com/Tencent/MMKV/wiki/android_benchmark_cn)。
 
 ## iOS/macOS 指南
+
+从 v2.5.0 起，MMKV 最低支持 iOS 15.0 和 watchOS 9.0。
+
 ### 安装引入
 推荐使用 CocoaPods：
 

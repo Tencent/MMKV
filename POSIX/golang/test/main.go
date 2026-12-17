@@ -377,8 +377,16 @@ func testReadOnly() {
 func testNameSpace() {
 	ns := mmkv.GetNameSpace("/tmp/mmkv_namespace")
 	fmt.Println("NameSpace:", ns.GetRootDir())
-	kv := ns.MMKVWithID("test_namespace")
+	const mmapID = "test_namespace"
+	kv := ns.MMKVWithID(mmapID)
 	testMMKVImp(kv, false)
+	if !ns.CheckExist(mmapID) {
+		panic("namespace storage does not exist")
+	}
+	kv.ClearMemoryCache()
+	if kv.GetUInt32("uint32") != math.MaxUint32 {
+		panic("namespace value did not survive reload")
+	}
 }
 
 func testImport() {

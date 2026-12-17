@@ -65,6 +65,10 @@ typedef struct {
 
     // the size limit of a key-value pair, reject insert if pass limit
     uint32_t itemSizeLimit; // = 0;
+
+    // opt-in: rotate IV via a full writeback on the first write after load for encrypted instances
+    // Note: triggers a full file rewrite on the first write after each load (write amplification on large stores).
+    BOOL rotateIVOnFirstWrite; // = NO;
 } MMKVConfig;
 
 static inline MMKVConfig MMKVConfigDefault(void) {
@@ -72,6 +76,7 @@ static inline MMKVConfig MMKVConfigDefault(void) {
         .mode = MMKVSingleProcess, .aes256 = NO, .cryptKey = nil, .rootPath = nil,
         .expectedCapacity = 0, .enableKeyExpire = nil, .expiredInSeconds = MMKVExpireNever,
         .enableCompareBeforeSet = NO, .recover = MMKVOnErrorNotSet, .itemSizeLimit = 0,
+        .rotateIVOnFirstWrite = NO,
     };
     return config;
 }
@@ -126,10 +131,14 @@ class MMKV;
 + (nullable instancetype)defaultMMKVWithConfig:(MMKVConfig)config;
 
 /// an encrypted generic purpose instance (in MMKVSingleProcess mode)
+/// @note Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+/// not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
 + (nullable instancetype)defaultMMKVWithCryptKey:(nullable NSData *)cryptKey;
 
 /// an encrypted generic purpose instance (in MMKVSingleProcess mode)
 /// @param aes256 use aes 256 key length
+/// @note Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+/// not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
 + (nullable instancetype)defaultMMKVWithCryptKey:(nullable NSData *)cryptKey aes256:(BOOL)aes256;
 
 /// @param mmapID any unique ID (com.tencent.xin.pay, etc), if you want a per-user mmkv, you could merge user-id within mmapID
@@ -147,11 +156,11 @@ class MMKV;
 + (nullable instancetype)mmkvWithID:(NSString *)mmapID mode:(MMKVMode)mode NS_SWIFT_NAME(init(mmapID:mode:));
 
 /// @param mmapID any unique ID (com.tencent.xin.pay, etc), if you want a per-user mmkv, you could merge user-id within mmapID
-/// @param cryptKey 16 bytes at most
+/// @param cryptKey 16 bytes at most. Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality), not against intentional tampering, corruption, or rollback by someone with write access.
 + (nullable instancetype)mmkvWithID:(NSString *)mmapID cryptKey:(nullable NSData *)cryptKey NS_SWIFT_NAME(init(mmapID:cryptKey:));
 
 /// @param mmapID any unique ID (com.tencent.xin.pay, etc), if you want a per-user mmkv, you could merge user-id within mmapID
-/// @param cryptKey 32 bytes at most
+/// @param cryptKey 32 bytes at most. Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality), not against intentional tampering, corruption, or rollback by someone with write access.
 /// @param aes256 use aes 256 key length
 + (nullable instancetype)mmkvWithID:(NSString *)mmapID cryptKey:(nullable NSData *)cryptKey aes256:(BOOL)aes256 NS_SWIFT_NAME(init(mmapID:cryptKey:aes256:));
 
@@ -242,11 +251,15 @@ class MMKV;
 
 /// transform plain text into encrypted text, or vice versa by passing newKey = nil
 /// you can change existing crypt key with different key
+/// @note Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+/// not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
 /// @param newKey 16 bytes at most
 - (BOOL)reKey:(nullable NSData *)newKey NS_SWIFT_NAME(reset(cryptKey:));
 
 /// transform plain text into encrypted text, or vice versa by passing newKey = nil
 /// you can change existing crypt key with different key
+/// @note Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+/// not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
 /// @param newKey 32 bytes at most
 /// @param aes256 use aes 256 key length
 - (BOOL)reKey:(nullable NSData *)newKey aes256:(BOOL)aes256 NS_SWIFT_NAME(reset(cryptKey:aes256:));
@@ -377,6 +390,10 @@ class MMKV;
 - (BOOL)enableAutoKeyExpire:(uint32_t) expiredInSeconds NS_SWIFT_NAME(enableAutoKeyExpire(expiredInSeconds:));
 
 - (BOOL)disableAutoKeyExpire;
+
+/// Returns the stored expiration time in Unix seconds, or 0 for a missing/non-expiring key or disabled expiration.
+/// Expired entries retain their timestamp until removed; this query does not filter them.
+- (uint32_t)getExpireTimeForKey:(NSString *)key NS_SWIFT_NAME(expireTime(forKey:));
 
 /// Enable data compare before set, for better performance
 /// If data for key seldom changes, use it

@@ -29,6 +29,8 @@
 using namespace mmkv;
 using namespace std;
 
+static_assert(sizeof(void *) == 8, "MMKV Go binding requires a 64-bit architecture (32-bit is not supported since v2.0.0).");
+
 #    ifdef MMKV_EXPORT
 #        undef MMKV_EXPORT
 #    endif
@@ -113,6 +115,7 @@ MMKV_EXPORT void *getMMKVWithID(GoStringWrap mmapID, MMKVCreationConfig_t cfg) {
         config.recover = static_cast<MMKVRecoverStrategic>(cfg.recover);
     }
     config.itemSizeLimit = cfg.itemSizeLimit;
+    config.rotateIVOnFirstWrite = cfg.rotateIVOnFirstWrite;
 
     bool done = false;
     auto &cryptKey = cfg.cryptKey;
@@ -160,6 +163,7 @@ MMKV_EXPORT void *getDefaultMMKV(MMKVCreationConfig_t cfg) {
         config.recover = static_cast<MMKVRecoverStrategic>(cfg.recover);
     }
     config.itemSizeLimit = cfg.itemSizeLimit;
+    config.rotateIVOnFirstWrite = cfg.rotateIVOnFirstWrite;
 
     auto &cryptKey = cfg.cryptKey;
     if (cryptKey.ptr) {
@@ -681,6 +685,15 @@ MMKV_EXPORT bool disableAutoExpire(void *handle) {
         return kv->disableAutoKeyExpire();
     }
     return false;
+}
+
+MMKV_EXPORT uint32_t getExpireTimeForKey(void *handle, GoStringWrap oKey) {
+    MMKV *kv = static_cast<MMKV *>(handle);
+    if (kv && oKey.ptr) {
+        auto key = string(oKey.ptr, oKey.length);
+        return kv->getExpireTimeForKey(key);
+    }
+    return 0;
 }
 
 MMKV_EXPORT bool enableCompareBeforeSet(void *handle) {

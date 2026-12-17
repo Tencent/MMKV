@@ -137,6 +137,7 @@ static MMKVConfig buildConfig(const MMKVConfig_t &cfg,
         config.recover = static_cast<MMKVRecoverStrategic>(cfg.recover);
     }
     config.itemSizeLimit = cfg.itemSizeLimit;
+    config.rotateIVOnFirstWrite = cfg.rotateIVOnFirstWrite;
 
 #ifndef MMKV_DISABLE_CRYPT
     if (cfg.cryptKey && cfg.cryptKey[0]) {
@@ -683,6 +684,12 @@ MMKV_EXPORT bool mmkv_disable_auto_expire(MMKVHandle_t handle) {
     MMKV *kv = kvFromHandle(handle);
     if (kv) { return kv->disableAutoKeyExpire(); }
     return false;
+}
+
+MMKV_EXPORT uint32_t mmkv_get_expire_time_for_key(MMKVHandle_t handle, const char *key) {
+    MMKV *kv = kvFromHandle(handle);
+    if (kv && key) { return kv->getExpireTimeForKey(key); }
+    return 0;
 }
 
 MMKV_EXPORT bool mmkv_enable_compare_before_set(MMKVHandle_t handle) {

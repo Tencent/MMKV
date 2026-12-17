@@ -37,6 +37,13 @@
 void _MMKVLogWithLevel(
     MMKV_NAMESPACE_PREFIX::MMKVLogLevel level, const char* filename, const char* func, int line, const char* format, ...);
 
+#if defined(MMKV_ANDROID) && !defined(MMKV_OHOS)
+namespace mmkv {
+// Write an already formatted message without invoking the registered handler.
+void logToAndroid(MMKVLogLevel level, const char *file, int line, const char *function, MMKVLog_t message);
+}
+#endif
+
 MMKV_NAMESPACE_BEGIN
 
 extern MMKVLogLevel g_currentLogLevel;

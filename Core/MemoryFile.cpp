@@ -491,8 +491,15 @@ size_t getPageSize() {
 }
 
 extern MMKVPath_t absolutePath(const MMKVPath_t &path) {
-    fs::path relative_path(path);
-    fs::path absolute_path = fs::absolute(relative_path);
+    if (path.empty()) {
+        return {};
+    }
+    std::error_code error;
+    auto absolute_path = fs::absolute(path, error);
+    if (error) {
+        MMKVError("fail to make path %s absolute, error: %s", path.c_str(), error.message().c_str());
+        return {};
+    }
     try {
         fs::path normalized = fs::weakly_canonical(absolute_path);
         return normalized.string();
@@ -507,7 +514,8 @@ extern MMKVPath_t absolutePath(const MMKVPath_t &path) {
 static pair<MMKVPath_t, int> createUniqueTempFile(const char *prefix) {
     char path[PATH_MAX];
 #ifdef MMKV_ANDROID
-    snprintf(path, PATH_MAX, "%s/%s.XXXXXX", g_android_tmpDir.c_str(), prefix);
+    auto tmpDir = getAndroidTmpDir();
+    snprintf(path, PATH_MAX, "%s/%s.XXXXXX", tmpDir.c_str(), prefix);
 #else
     snprintf(path, PATH_MAX, "%s/%s.XXXXXX", P_tmpdir, prefix);
 #endif
@@ -613,6 +621,10 @@ bool copyFile(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
         renamed = tryAtomicRename(tmpPath, dstPath);
         if (!renamed) {
             MMKVInfo("rename fail, try copy file content instead.");
+            std::error_code ec;
+            if (fs::is_symlink(fs::path(dstPath), ec) && !ec) {
+                deleteFile(dstPath);
+            }
             if (copyFileContent(tmpPath, dstPath)) {
                 renamed = true;
                 ::unlink(tmpPath.c_str());
@@ -631,6 +643,11 @@ bool copyFile(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
 }
 
 bool copyFileContent(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
+    std::error_code error;
+    if (fs::equivalent(fs::path(srcPath), fs::path(dstPath), error) && !error) {
+        MMKVInfo("skip copying identical file [%s] to [%s]", srcPath.c_str(), dstPath.c_str());
+        return true;
+    }
     File dstFile(dstPath, OpenFlag::WriteOnly | OpenFlag::Create | OpenFlag::Truncate);
     if (!dstFile.isFileValid()) {
         return false;
@@ -664,11 +681,32 @@ void walkInDir(const MMKVPath_t &dirPath, WalkType type, const function<void(con
     const auto folderPathLength = childPath.size();
 
     while (auto child = readdir(dir)) {
-        if ((child->d_type & DT_REG) && (type & WalkFile)) {
+        bool isRegular = (child->d_type == DT_REG);
+        bool isDirectory = (child->d_type == DT_DIR);
+        if ((child->d_type == DT_UNKNOWN || child->d_type == DT_LNK) &&
+            (strcmp(child->d_name, ".") != 0 && strcmp(child->d_name, "..") != 0)) {
+            childPath.resize(folderPathLength);
+            childPath.append(child->d_name);
+            struct stat st = {};
+            if (child->d_type == DT_UNKNOWN) {
+                if (::lstat(childPath.c_str(), &st) == 0) {
+                    if (S_ISREG(st.st_mode)) {
+                        isRegular = true;
+                    } else if (S_ISDIR(st.st_mode)) {
+                        isDirectory = true;
+                    } else if (S_ISLNK(st.st_mode) && ::stat(childPath.c_str(), &st) == 0) {
+                        isRegular = S_ISREG(st.st_mode);
+                    }
+                }
+            } else if (::stat(childPath.c_str(), &st) == 0) {
+                isRegular = S_ISREG(st.st_mode);
+            }
+        }
+        if (isRegular && (type & WalkFile)) {
             childPath.resize(folderPathLength);
             childPath.append(child->d_name);
             walker(childPath, WalkFile);
-        } else if ((child->d_type & DT_DIR) && (type & WalkFolder)) {
+        } else if (isDirectory && (type & WalkFolder)) {
 #if defined(_DIRENT_HAVE_D_NAMLEN) || defined(__APPLE__)
             if ((child->d_namlen == 1 && child->d_name[0] == '.') ||
                 (child->d_namlen == 2 && child->d_name[0] == '.' && child->d_name[1] == '.')) {
@@ -708,13 +746,13 @@ bool isDiskOfMMAPFileCorrupted(MemoryFile *file, bool &needReportReadFail) {
     auto oldPos = lseek(fd, 0, SEEK_CUR);
     lseek(fd, 0, SEEK_SET);
     auto size = read(fd, &info, sizeof(info));
-    auto err = errno;
+    auto err = (size < 0) ? errno : 0;
     lseek(fd, oldPos, SEEK_SET);
 
     if (size <= 0) {
         needReportReadFail = true;
         MMKVError("fail to read [%s] from fd [%d], errno: %d (%s)", path, fd, err, strerror(err));
-        if (err == EIO || err == EILSEQ || err == EINVAL || err == ENXIO) {
+        if (size < 0 && (err == EIO || err == EILSEQ || err == EINVAL || err == ENXIO)) {
             MMKVWarning("file fail to read, consider it illegal, delete now: [%s]", path);
             return true;
         }

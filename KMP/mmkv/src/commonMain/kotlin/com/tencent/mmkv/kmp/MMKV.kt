@@ -215,6 +215,13 @@ expect class MMKV {
     fun containsKey(key: String): Boolean
 
     /**
+     * Get the key's stored expiration time in Unix epoch seconds.
+     * Returns 0 if expiration is disabled, the key is missing, or the key never expires.
+     * An expired key returns its stored timestamp until it is removed.
+     */
+    fun getExpireTimeForKey(key: String): UInt
+
+    /**
      * @return Count of non-expired keys. Note that this call has costs.
      */
     fun countNonExpiredKeys(): Long
@@ -244,6 +251,8 @@ expect class MMKV {
     /**
      * Transform plain text into encrypted text, or vice versa by passing a null encryption key.
      * You can also change existing crypt key with a different cryptKey.
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      * @param newKey The new encryption key, or null to remove encryption.
      * @param aes256 Use AES 256 key length.
      */

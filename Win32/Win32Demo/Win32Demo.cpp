@@ -437,8 +437,13 @@ void testNameSpace() {
     wstring rootDir = getAppDataRoaming(L"Tencent", L"微信-mmkv_namespace");
     // wstring rootDir = L"D:\\mmkv";
     auto ns = MMKV::nameSpace(rootDir);
-    auto kv = ns.mmkvWithID("test_namespace");
+    const string mmapID = "test_namespace";
+    auto kv = ns.mmkvWithID(mmapID);
     functionalTest(kv, false);
+    const bool exists = ns.checkExist(mmapID);
+    const bool valid = ns.isFileValid(mmapID);
+    cout << mmapID << " checkExist: " << exists << ", isFileValid: " << valid << endl;
+    assert(exists && valid);
 }
 
 void testImport() {

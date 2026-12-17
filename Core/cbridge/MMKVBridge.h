@@ -48,7 +48,9 @@ typedef void *MMKVHandle_t;
 typedef struct {
     int32_t mode;                   /* MMKVMode bitmask */
 
-    const char *cryptKey;           /* NULL = no encryption */
+    /* NULL = no encryption. Note: Encryption (AES-CFB) only protects against unauthorized data reading
+       (confidentiality), not against intentional tampering, corruption, or rollback by someone with write access. */
+    const char *cryptKey;
     bool aes256;                    /* use AES-256 key length */
 
     const char *rootPath;           /* UTF-8; NULL = default root */
@@ -63,6 +65,8 @@ typedef struct {
     int32_t recover;                /* <0 = leave default, >=0 = MMKVRecoverStrategic */
 
     uint32_t itemSizeLimit;         /* 0 = no limit */
+
+    bool rotateIVOnFirstWrite;      /* opt-in: rotate IV on first write after load for encrypted instances (full file rewrite on first write) */
 } MMKVConfig_t;
 
 /* Callback types */
@@ -156,7 +160,9 @@ MMKV_CBRIDGE_API int32_t mmkv_write_value_to_buffer(MMKVHandle_t handle, const c
 
 /* ── Encryption ────────────────────────────────────────────────────── */
 
-/* Transform plain text into encrypted text, or vice versa by passing NULL/empty cryptKey. */
+/* Transform plain text into encrypted text, or vice versa by passing NULL/empty cryptKey.
+   Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+   not against intentional tampering, corruption, or rollback by someone with write access to the storage files. */
 MMKV_CBRIDGE_API bool mmkv_rekey(MMKVHandle_t handle, const char *cryptKey, bool aes256);
 /* Returns malloc'd crypt key bytes — caller must call mmkv_free(). *lengthPtr receives size. */
 MMKV_CBRIDGE_API void *mmkv_crypt_key(MMKVHandle_t handle, uint32_t *lengthPtr);
@@ -212,6 +218,9 @@ MMKV_CBRIDGE_API uint64_t mmkv_restore_all(const char *srcDir, const char *rootP
 
 MMKV_CBRIDGE_API bool mmkv_enable_auto_expire(MMKVHandle_t handle, uint32_t expireDuration);
 MMKV_CBRIDGE_API bool mmkv_disable_auto_expire(MMKVHandle_t handle);
+/* Stored expiration time in Unix seconds, or 0 for missing/non-expiring keys or disabled expiration.
+   Expired entries retain their timestamp until removed; this query does not filter them. */
+MMKV_CBRIDGE_API uint32_t mmkv_get_expire_time_for_key(MMKVHandle_t handle, const char *key);
 MMKV_CBRIDGE_API bool mmkv_enable_compare_before_set(MMKVHandle_t handle);
 MMKV_CBRIDGE_API bool mmkv_disable_compare_before_set(MMKVHandle_t handle);
 

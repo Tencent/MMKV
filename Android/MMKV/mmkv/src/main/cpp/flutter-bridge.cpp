@@ -32,7 +32,7 @@ using namespace std;
 
 namespace mmkv {
 extern int g_android_api;
-extern string g_android_tmpDir;
+void setAndroidTmpDir(const std::string &tmpDir);
 }
 
 #    ifdef MMKV_EXPORT
@@ -91,7 +91,7 @@ MMKV_EXPORT void *mmkvInitialize_v2(const char *rootDir, const char *cacheDir, i
         return nullptr;
     }
     if (cacheDir) {
-        g_android_tmpDir = string(cacheDir);
+        setAndroidTmpDir(cacheDir);
     }
 
     g_android_api = sdkInt;
@@ -121,7 +121,7 @@ MMKV_EXPORT void mmkvInitialize(const char *rootDir, int32_t logLevel) {
 MMKV_EXPORT void *getMMKVWithID(const char *mmapID, int32_t mode, const char *cryptKey, const char *rootPath,
                                 size_t expectedCapacity, bool fromNameSpace, bool aes256, int32_t enableKeyExpire,
                                 int32_t expiredInSeconds, bool enableCompareBeforeSet, int32_t recover,
-                                uint32_t itemSizeLimit) {
+                                uint32_t itemSizeLimit, bool rotateIVOnFirstWrite) {
     MMKV *kv = nullptr;
     if (!mmapID) {
         return kv;
@@ -146,6 +146,7 @@ MMKV_EXPORT void *getMMKVWithID(const char *mmapID, int32_t mode, const char *cr
         config.recover = static_cast<MMKVRecoverStrategic>(recover);
     }
     config.itemSizeLimit = itemSizeLimit;
+    config.rotateIVOnFirstWrite = rotateIVOnFirstWrite;
 
     bool done = false;
 #ifndef MMKV_DISABLE_CRYPT
@@ -191,7 +192,7 @@ MMKV_EXPORT void *getMMKVWithID(const char *mmapID, int32_t mode, const char *cr
 
 MMKV_EXPORT void *getDefaultMMKV(int32_t mode, const char *cryptKey, bool aes256, size_t expectedCapacity,
                                  int32_t enableKeyExpire, int32_t expiredInSeconds, bool enableCompareBeforeSet,
-                                 int32_t recover, uint32_t itemSizeLimit) {
+                                 int32_t recover, uint32_t itemSizeLimit, bool rotateIVOnFirstWrite) {
     MMKV *kv = nullptr;
 
     auto config = MMKVConfig();
@@ -212,6 +213,7 @@ MMKV_EXPORT void *getDefaultMMKV(int32_t mode, const char *cryptKey, bool aes256
         config.recover = static_cast<MMKVRecoverStrategic>(recover);
     }
     config.itemSizeLimit = itemSizeLimit;
+    config.rotateIVOnFirstWrite = rotateIVOnFirstWrite;
 
 #ifndef MMKV_DISABLE_CRYPT
     if (cryptKey) {
@@ -505,6 +507,15 @@ MMKV_EXPORT bool containsKey(void *handle, char *oKey) {
         return kv->containsKey(key);
     }
     return false;
+}
+
+MMKV_EXPORT uint32_t getExpireTimeForKey(void *handle, const char *oKey) {
+    MMKV *kv = static_cast<MMKV *>(handle);
+    if (kv && oKey) {
+        string key(oKey);
+        return kv->getExpireTimeForKey(key);
+    }
+    return 0;
 }
 
 MMKV_EXPORT uint64_t count(void *handle, bool filterExpire) {

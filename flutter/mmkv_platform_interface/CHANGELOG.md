@@ -1,4 +1,8 @@
 # MMKV Platform Interface Change Log
+## v2.5.0 / 2026-12-16
+* Custom platform implementations must accept `rotateIVOnFirstWrite` as the final argument of the functions returned by `getMMKVWithIDFunc()` and `getDefaultMMKVFunc()`.
+* Added `getExpireTimeForKeyFunc()` so platform implementations can return a key's expiration time in Unix seconds.
+
 ## v2.4.0 / 2026-03-18
 * Add `onMMKVContentLoadSuccessfully` to `MMKVHandler`.
 * Add `MMKVConfig` and `defaultMMKV(config)` support.

@@ -30,7 +30,7 @@ plugins {
     id("signing")
 }
 
-val mmkvVersion = (findProperty("MMKV_VERSION") as? String) ?: "2.4.3"
+val mmkvVersion = (findProperty("MMKV_VERSION") as? String) ?: "2.5.0"
 val publishVersion = (findProperty("VERSION_NAME") as? String) ?: mmkvVersion
 val baseArtifactId = (findProperty("POM_ARTIFACT_ID") as? String) ?: "mmkv-kmp"
 val publishedGroup = (findProperty("GROUP") as? String) ?: "com.tencent"
@@ -263,9 +263,9 @@ kotlin {
     }
 
     val darwinBuildSettings = mapOf(
-        "iosArm64" to listOf("iOS", "iphoneos", "arm64", "13.0"),
-        "iosSimulatorArm64" to listOf("iOS", "iphonesimulator", "arm64", "13.0"),
-        "iosX64" to listOf("iOS", "iphonesimulator", "x86_64", "13.0"),
+        "iosArm64" to listOf("iOS", "iphoneos", "arm64", "15.0"),
+        "iosSimulatorArm64" to listOf("iOS", "iphonesimulator", "arm64", "15.0"),
+        "iosX64" to listOf("iOS", "iphonesimulator", "x86_64", "15.0"),
     )
     darwinTargets.forEach { target ->
         val label = target.targetName

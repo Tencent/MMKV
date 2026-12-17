@@ -105,6 +105,7 @@ MMKV::MMKV(const string &mmapID, const MMKVConfig &config)
 
     m_recoverStrategic = config.recover;
     m_itemSizeLimit = config.itemSizeLimit;
+    m_rotateIVOnFirstWrite = config.rotateIVOnFirstWrite;
 
     if (config.enableKeyExpire.has_value()) {
         configAutoExipreIfNeeded(config);
@@ -171,6 +172,7 @@ MMKV::MMKV(const string &mmapID, int ashmemFD, int ashmemMetaFD, const MMKVConfi
 
     m_recoverStrategic = config.recover;
     m_itemSizeLimit = config.itemSizeLimit;
+    m_rotateIVOnFirstWrite = config.rotateIVOnFirstWrite;
 
     if (config.enableKeyExpire.has_value()) {
         configAutoExipreIfNeeded(config);
@@ -235,6 +237,10 @@ MMKV *MMKV::getMMKVWithID(const string &mmapID, const MMKVConfig &config) {
     }
     auto rootPath = config.rootPath;
     auto mode = config.mode;
+    auto theRootDir = rootPath ? rootPath : &g_realRootDir;
+    if (!(mode & MMKV_ASHMEM) && hasCrcSuffixCollision(mmapID, *theRootDir)) {
+        return nullptr;
+    }
     if (rootPath && (rootPath != &g_realRootDir) && !(mode & MMKV_READ_ONLY)) {
         MMKVPath_t specialPath = (*rootPath) + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
         if (!isFileExist(specialPath)) {

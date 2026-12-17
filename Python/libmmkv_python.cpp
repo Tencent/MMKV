@@ -35,7 +35,8 @@ namespace py = pybind11;
 static MMKVConfig pyArgsToConfig(MMKVMode mode, const string &cryptKey, const MMKVPath_t &rootDir,
         size_t expectedCapacity, bool aes256, std::optional<bool> enableKeyExpire,
         uint32_t expiredInSeconds, bool enableCompareBeforeSet,
-        std::optional<MMKVRecoverStrategic> recover, uint32_t itemSizeLimit) {
+        std::optional<MMKVRecoverStrategic> recover, uint32_t itemSizeLimit,
+        bool rotateIVOnFirstWrite = false) {
     MMKVConfig config;
     config.mode = mode;
     config.aes256 = aes256;
@@ -47,6 +48,7 @@ static MMKVConfig pyArgsToConfig(MMKVMode mode, const string &cryptKey, const MM
     config.enableCompareBeforeSet = enableCompareBeforeSet;
     config.recover = recover;
     config.itemSizeLimit = itemSizeLimit;
+    config.rotateIVOnFirstWrite = rotateIVOnFirstWrite;
     return config;
 }
 
@@ -140,28 +142,33 @@ PYBIND11_MODULE(mmkv, m) {
     clsNameSpace.def("mmkvWithID", [](NameSpace &self, const string &mmapID, MMKVMode mode, const string &cryptKey,
                 const size_t expectedCapacity, bool aes256, std::optional<bool> enableKeyExpire,
                 uint32_t expiredInSeconds, bool enableCompareBeforeSet,std::optional<MMKVRecoverStrategic> recover,
-                uint32_t itemSizeLimit) {
+                uint32_t itemSizeLimit, bool rotateIVOnFirstWrite) {
                     auto config = pyArgsToConfig(mode, cryptKey, self.getRootDir(), expectedCapacity, aes256,
-                        enableKeyExpire, expiredInSeconds, enableCompareBeforeSet, recover, itemSizeLimit);
+                        enableKeyExpire, expiredInSeconds, enableCompareBeforeSet, recover, itemSizeLimit,
+                        rotateIVOnFirstWrite);
                     return MMKV::mmkvWithID(mmapID, config);
                 },
                 "Parameters:\n"
                 "  mmapID: all instances of the same mmapID share the same data and file storage\n"
                 "  mode: pass MMKVMode.MultiProcess for a multi-process MMKV\n"
                 "  cryptKey: pass a non-empty string for an encrypted MMKV, 32 bytes at most\n"
+                "            (encryption only protects confidentiality, not tampering or rollback with file write access)\n"
                 "  expectedCapacity: the file size you expected when opening or creating file\n"
                 "  aes256: use AES 256 key length\n"
                 "  enableKeyExpire: enable auto key expiration\n"
                 "  expiredInSeconds: expiration in seconds\n"
                 "  enableCompareBeforeSet: enable compare before set, if new value is the same, dont update/insert\n"
                 "  recover: recover strategy on file corruption\n"
-                "  itemSizeLimit: size limit for a key-value pair\n",
+                "  itemSizeLimit: size limit for a key-value pair\n"
+                "  rotateIVOnFirstWrite: opt-in to rotate IV on the first write after load for encrypted instances\n"
+                "                        (triggers a full file rewrite on first write; write amplification on large stores)\n",
                 py::arg("mmapID"), py::arg("mode") = MMKV_SINGLE_PROCESS, py::arg("cryptKey") = string(),
                 py::arg("expectedCapacity") = 0, py::arg("aes256") = false,
                 py::arg("enableKeyExpire") = std::nullopt, py::arg("expiredInSeconds") = 0,
                 py::arg("enableCompareBeforeSet") = false,
                 py::arg("recover") = std::nullopt,
-                py::arg("itemSizeLimit") = 0
+                py::arg("itemSizeLimit") = 0,
+                py::arg("rotateIVOnFirstWrite") = false
     );
 
     clsNameSpace.def("rootDir", &NameSpace::getRootDir, "get the root directory of NameSpace");
@@ -196,15 +203,17 @@ PYBIND11_MODULE(mmkv, m) {
     clsMMKV.def(py::init([](const string &mmapID, MMKVMode mode, const string &cryptKey, const MMKVPath_t &rootDir,
                 const size_t expectedCapacity, bool aes256, std::optional<bool> enableKeyExpire,
                 uint32_t expiredInSeconds, bool enableCompareBeforeSet,std::optional<MMKVRecoverStrategic> recover,
-                uint32_t itemSizeLimit) {
+                uint32_t itemSizeLimit, bool rotateIVOnFirstWrite) {
                     auto config = pyArgsToConfig(mode, cryptKey, rootDir, expectedCapacity, aes256,
-                        enableKeyExpire, expiredInSeconds, enableCompareBeforeSet, recover, itemSizeLimit);
+                        enableKeyExpire, expiredInSeconds, enableCompareBeforeSet, recover, itemSizeLimit,
+                        rotateIVOnFirstWrite);
                     return MMKV::mmkvWithID(mmapID, config);
                 }),
                 "Parameters:\n"
                 "  mmapID: all instances of the same mmapID share the same data and file storage\n"
                 "  mode: pass MMKVMode.MultiProcess for a multi-process MMKV\n"
                 "  cryptKey: pass a non-empty string for an encrypted MMKV, 32 bytes at most\n"
+                "            (encryption only protects confidentiality, not tampering or rollback with file write access)\n"
                 "  rootDir: custom root directory\n"
                 "  expectedCapacity: the file size you expected when opening or creating file\n"
                 "  aes256: use AES 256 key length\n"
@@ -212,14 +221,17 @@ PYBIND11_MODULE(mmkv, m) {
                 "  expiredInSeconds: expiration in seconds\n"
                 "  enableCompareBeforeSet: enable compare before set, if new value is the same, dont update/insert\n"
                 "  recover: recover strategy on file corruption\n"
-                "  itemSizeLimit: size limit for a key-value pair\n",
+                "  itemSizeLimit: size limit for a key-value pair\n"
+                "  rotateIVOnFirstWrite: opt-in to rotate IV on the first write after load for encrypted instances\n"
+                "                        (triggers a full file rewrite on first write; write amplification on large stores)\n",
                 py::arg("mmapID"), py::arg("mode") = MMKV_SINGLE_PROCESS,
                 py::arg("cryptKey") = string(), py::arg("rootDir") = string(),
                 py::arg("expectedCapacity") = 0, py::arg("aes256") = false,
                 py::arg("enableKeyExpire") = std::nullopt, py::arg("expiredInSeconds") = 0,
                 py::arg("enableCompareBeforeSet") = false,
                 py::arg("recover") = std::nullopt,
-                py::arg("itemSizeLimit") = 0);
+                py::arg("itemSizeLimit") = 0,
+                py::arg("rotateIVOnFirstWrite") = false);
 
     clsMMKV.def("__eq__", [](MMKV &kv, const MMKV &other) { return kv.mmapID() == other.mmapID(); });
 
@@ -240,28 +252,33 @@ PYBIND11_MODULE(mmkv, m) {
         "defaultMMKV",
         [](MMKVMode mode, const string &cryptKey, bool aes256, size_t expectedCapacity,
             std::optional<bool> enableKeyExpire, uint32_t expiredInSeconds, bool enableCompareBeforeSet,
-            std::optional<MMKVRecoverStrategic> recover, uint32_t itemSizeLimit) {
+            std::optional<MMKVRecoverStrategic> recover, uint32_t itemSizeLimit, bool rotateIVOnFirstWrite) {
             auto config = pyArgsToConfig(mode, cryptKey, string(), expectedCapacity, aes256,
-                enableKeyExpire, expiredInSeconds, enableCompareBeforeSet, recover, itemSizeLimit);
+                enableKeyExpire, expiredInSeconds, enableCompareBeforeSet, recover, itemSizeLimit,
+                rotateIVOnFirstWrite);
             return MMKV::defaultMMKV(config);
         },
         "a generic purpose instance\n"
         "Parameters:\n"
         "  mode: pass MMKVMode.MultiProcess for a multi-process MMKV\n"
         "  cryptKey: pass a non-empty string for an encrypted MMKV, 32 bytes at most\n"
+        "            (encryption only protects confidentiality, not tampering or rollback with file write access)\n"
         "  aes256: use AES 256 key length\n"
         "  expectedCapacity: the file size you expected when opening or creating file\n"
         "  enableKeyExpire: enable auto key expiration\n"
         "  expiredInSeconds: expiration in seconds\n"
         "  enableCompareBeforeSet: enable compare before set, if new value is the same, dont update/insert\n"
         "  recover: recover strategy on file corruption\n"
-        "  itemSizeLimit: size limit for a key-value pair\n",
+        "  itemSizeLimit: size limit for a key-value pair\n"
+        "  rotateIVOnFirstWrite: opt-in to rotate IV on the first write after load for encrypted instances\n"
+        "                        (triggers a full file rewrite on first write; write amplification on large stores)\n",
         py::arg("mode") = MMKV_SINGLE_PROCESS, py::arg("cryptKey") = string(),
         py::arg("aes256") = false, py::arg("expectedCapacity") = 0,
         py::arg("enableKeyExpire") = std::nullopt, py::arg("expiredInSeconds") = 0,
         py::arg("enableCompareBeforeSet") = false,
         py::arg("recover") = std::nullopt,
-        py::arg("itemSizeLimit") = 0);
+        py::arg("itemSizeLimit") = 0,
+        py::arg("rotateIVOnFirstWrite") = false);
 
     clsMMKV.def_static("nameSpace", &MMKV::nameSpace, "get a namespace with custom root dir");
     clsMMKV.def_static("defaultNameSpace", &MMKV::defaultNameSpace, "identical with the original MMKV with the global root dir");
@@ -272,6 +289,8 @@ PYBIND11_MODULE(mmkv, m) {
     clsMMKV.def("cryptKey", &MMKV::cryptKey);
     clsMMKV.def("reKey", &MMKV::reKey,
                 "transform plain text into encrypted text, or vice versa with an empty cryptKey\n"
+                "Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),\n"
+                "not against intentional tampering, corruption, or rollback by someone with write access.\n"
                 "Parameters:\n"
                 "  newCryptKey: 32 bytes at most\n"
                 "  aes256: use AES 256 key length",
@@ -356,8 +375,8 @@ PYBIND11_MODULE(mmkv, m) {
     clsMMKV.def(
         "getBytes",
         [](MMKV &kv, const string &key, const py::bytes &defaultValue) {
-            MMBuffer result = kv.getBytes(key);
-            if (result.length() > 0) {
+            MMBuffer result;
+            if (kv.getBytes(key, result)) {
                 return py::bytes((const char *) result.getPtr(), result.length());
             }
             return defaultValue;
@@ -386,6 +405,9 @@ PYBIND11_MODULE(mmkv, m) {
     clsMMKV.def("enableAutoKeyExpire", &MMKV::enableAutoKeyExpire, py::arg("expireDurationInSecond"),
                 "turn on auto key expiration, passing 0 means never expire");
     clsMMKV.def("disableAutoKeyExpire", &MMKV::disableAutoKeyExpire, "turn off auto key expiration");
+    clsMMKV.def("getExpireTimeForKey", &MMKV::getExpireTimeForKey, py::arg("key"),
+                "get the absolute expiration time in Unix seconds; 0 if expiration is disabled, the key is missing, "
+                "or it never expires. An expired entry returns its timestamp until removed; this call does not remove it.");
 
     clsMMKV.def("enableCompareBeforeSet", &MMKV::enableCompareBeforeSet, "turn on compare before set/update");
     clsMMKV.def("disableCompareBeforeSet", &MMKV::disableCompareBeforeSet, "turn off compare before set/update");

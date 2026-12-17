@@ -26,6 +26,7 @@
 #include "aes/AESCrypt.h"
 #include "crc32/Checksum.h"
 #include "MemoryFile.h"
+#include "MMKV_IO.h"
 #include "MMKVMetaInfo.hpp"
 #include <algorithm>
 #include <array>
@@ -432,6 +433,67 @@ void testExpirationOverflow() {
     mmkv->clearAll();
 
     printf("test expiration overflow: passed\n");
+}
+
+void testGetExpireTimeForKey() {
+    auto now = []() {
+        return chrono::duration_cast<chrono::seconds>(chrono::system_clock::now().time_since_epoch()).count();
+    };
+    for (bool encrypted : {false, true}) {
+#ifdef MMKV_DISABLE_CRYPT
+        if (encrypted) {
+            continue;
+        }
+#endif
+        const string id = encrypted ? "expire-time-crypt" : "expire-time-plain";
+        const string cryptKey = "expire-time-key";
+        auto kv = MMKV::mmkvWithID(id, MMKV_SINGLE_PROCESS, encrypted ? &cryptKey : nullptr);
+        kv->clearAll();
+        assert(kv->disableAutoKeyExpire());
+        assert(kv->set(true, "disabled"));
+        assert(kv->getExpireTimeForKey("disabled") == 0);
+        assert(kv->enableAutoKeyExpire(60));
+        assert(kv->getExpireTimeForKey("") == 0);
+        assert(kv->getExpireTimeForKey("missing") == 0);
+        assert(kv->set(true, "never", MMKV::ExpireNever));
+        assert(kv->getExpireTimeForKey("never") == 0);
+
+        const auto before = now();
+        assert(kv->set(true, "default"));
+        assert(kv->set(string(256, 'v'), "explicit", 120));
+        const auto after = now();
+        const auto defaultTime = kv->getExpireTimeForKey("default");
+        const auto explicitTime = kv->getExpireTimeForKey("explicit");
+        assert(defaultTime >= before + 60 && defaultTime <= after + 60);
+        assert(explicitTime >= before + 120 && explicitTime <= after + 120);
+        assert(kv->set(true, "maximum", numeric_limits<uint32_t>::max()));
+        assert(kv->getExpireTimeForKey("maximum") == numeric_limits<uint32_t>::max());
+
+        kv->clearMemoryCache();
+        assert(kv->getExpireTimeForKey("explicit") == explicitTime);
+        kv->close();
+        kv = MMKV::mmkvWithID(id, MMKV_SINGLE_PROCESS, encrypted ? &cryptKey : nullptr);
+        assert(kv->getExpireTimeForKey("default") == defaultTime);
+        assert(kv->set(false, "default", MMKV::ExpireNever));
+        assert(kv->getExpireTimeForKey("default") == 0);
+        kv->removeValueForKey("explicit");
+        assert(kv->getExpireTimeForKey("explicit") == 0);
+
+        assert(kv->set(true, "expired", 1));
+        const auto expiredTime = kv->getExpireTimeForKey("expired");
+        assert(expiredTime > 0);
+        this_thread::sleep_for(chrono::milliseconds(1100));
+        // Query before a value read or filtered enumeration can remove the entry.
+        assert(expiredTime <= now());
+        assert(kv->getExpireTimeForKey("expired") == expiredTime);
+        assert(!kv->containsKey("expired"));
+        assert(kv->getExpireTimeForKey("expired") == 0);
+        assert(kv->disableAutoKeyExpire());
+        assert(kv->getExpireTimeForKey("maximum") == 0);
+        kv->close();
+        assert(MMKV::removeStorage(id));
+    }
+    printf("test get expiration time: passed\n");
 }
 
 void testCodedOutputBounds() {
@@ -1182,6 +1244,20 @@ void testReadOnlyExpiration() {
     printf("test read-only expiration: passed\n");
 }
 
+void testReadOnlyRejectsSet() {
+    auto kv = MMKV::mmkvWithID("read_only_set");
+    kv->clearAll();
+    assert(kv->set("value1", "key"));
+    kv->close();
+
+    kv = MMKV::mmkvWithID("read_only_set", MMKV_SINGLE_PROCESS | MMKV_READ_ONLY);
+    assert(!kv->set("value2", "key"));
+    string value;
+    assert(kv->getString("key", value) && value == "value1");
+    kv->close();
+    printf("test read-only set: passed\n");
+}
+
 void testFirstWriteAfterReopenPreservesValue() {
     const string id = "first-write-expiration";
     auto kv = MMKV::mmkvWithID(id);
@@ -1250,6 +1326,263 @@ void testFirstWriteAfterReopenOverloads() {
 #endif
     kv->close();
     printf("test first write after reopen overloads: passed\n");
+}
+
+void testReadOnlyDoesNotDeleteCorruptedFile(const string &rootDir) {
+    const string subDir = rootDir + "/ro-corrupt-test";
+    std::filesystem::remove_all(subDir);
+    bool created = mkPath(subDir);
+    assert(created);
+
+    auto kv = MMKV::mmkvWithID("ro_store", MMKV_SINGLE_PROCESS, nullptr, &subDir);
+    assert(kv);
+    bool setOk = kv->set("hello", "k");
+    assert(setOk);
+    kv->sync(MMKV_SYNC);
+    kv->close();
+
+    const string dataPath = subDir + "/ro_store";
+    const string crcPath = subDir + "/ro_store.crc";
+    int truncRet = truncate(dataPath.c_str(), 0);
+    assert(truncRet == 0);
+
+    errno = EINVAL;
+    auto ro = MMKV::mmkvWithID("ro_store", MMKV_SINGLE_PROCESS | MMKV_READ_ONLY, nullptr, &subDir);
+    assert(ro);
+    auto cnt = ro->count();
+    assert(cnt == 0);
+    string val;
+    bool got = ro->getString("k", val);
+    assert(!got);
+    assert(isFileExist(dataPath));
+    assert(isFileExist(crcPath));
+    ro->close();
+
+    std::filesystem::remove_all(subDir);
+    printf("test read-only does not delete corrupted file: passed\n");
+}
+
+void testRestoreAllNonCanonicalRoot(const string &rootDir) {
+    const string srcDir = rootDir + "/noncanon-src";
+    const string liveDir = rootDir + "/noncanon-live";
+    std::filesystem::remove_all(srcDir);
+    std::filesystem::remove_all(liveDir);
+    assert(mkPath(srcDir));
+    assert(mkPath(liveDir));
+
+    auto backup = MMKV::mmkvWithID("store", MMKV_SINGLE_PROCESS, nullptr, &srcDir);
+    assert(backup);
+    bool setBackup = backup->set("ok", "restored_key");
+    assert(setBackup);
+    backup->sync(MMKV_SYNC);
+    backup->close();
+
+    for (const auto &suffix : {string("/."), string("/")}) {
+        const string nonCanon = liveDir + suffix;
+        auto live = MMKV::mmkvWithID("store", MMKV_SINGLE_PROCESS, nullptr, &nonCanon);
+        assert(live);
+        const string bigVal(128 * 1024, 'B');
+        bool setBig = live->set(bigVal, "big");
+        assert(setBig);
+        live->sync(MMKV_SYNC);
+
+        auto restored = MMKV::restoreAllFromDirectory(srcDir, &nonCanon);
+        assert(restored >= 1);
+        string val;
+        bool got = live->getString("restored_key", val);
+        assert(got && val == "ok");
+        assert(!live->containsKey("big"));
+        assert(live->totalSize() < 128 * 1024);
+        live->close();
+    }
+
+    std::filesystem::remove_all(srcDir);
+    std::filesystem::remove_all(liveDir);
+    printf("test restoreAll non-canonical root: passed\n");
+}
+
+void testRestoreSpecialSymlinkNoSelfTruncate(const string &rootDir) {
+    const string dstRoot = rootDir + "/self-restore-dst";
+    const string srcRoot = rootDir + "/self-restore-src";
+    std::filesystem::remove_all(dstRoot);
+    std::filesystem::remove_all(srcRoot);
+    assert(mkPath(dstRoot));
+    assert(mkPath(srcRoot));
+
+    auto sp = MMKV::mmkvWithID("a/b", MMKV_SINGLE_PROCESS, nullptr, &dstRoot);
+    assert(sp);
+    bool setSp = sp->set("keep-special", "k");
+    assert(setSp);
+    sp->sync(MMKV_SYNC);
+    sp->close();
+
+    auto direct = MMKV::mmkvWithID("direct", MMKV_SINGLE_PROCESS, nullptr, &dstRoot);
+    assert(direct);
+    bool setDirect = direct->set("keep-direct", "k");
+    assert(setDirect);
+    direct->sync(MMKV_SYNC);
+    direct->close();
+
+    int link1 = symlink((dstRoot + "/" + SPECIAL_CHARACTER_DIRECTORY_NAME).c_str(),
+                        (srcRoot + "/" + SPECIAL_CHARACTER_DIRECTORY_NAME).c_str());
+    int link2 = symlink((dstRoot + "/direct").c_str(), (srcRoot + "/direct").c_str());
+    int link3 = symlink((dstRoot + "/direct.crc").c_str(), (srcRoot + "/direct.crc").c_str());
+    assert(link1 == 0 && link2 == 0 && link3 == 0);
+
+    MMKV::restoreAllFromDirectory(srcRoot, &dstRoot);
+
+    sp = MMKV::mmkvWithID("a/b", MMKV_SINGLE_PROCESS, nullptr, &dstRoot);
+    direct = MMKV::mmkvWithID("direct", MMKV_SINGLE_PROCESS, nullptr, &dstRoot);
+    string val;
+    bool gotSp = sp && sp->getString("k", val);
+    assert(gotSp && val == "keep-special");
+    bool gotDirect = direct && direct->getString("k", val);
+    assert(gotDirect && val == "keep-direct");
+
+    // Also verify cached self-restore leaves data intact
+    MMKV::restoreAllFromDirectory(srcRoot, &dstRoot);
+    gotDirect = direct->getString("k", val);
+    assert(gotDirect && val == "keep-direct");
+    sp->close();
+    direct->close();
+
+    std::filesystem::remove_all(dstRoot);
+    std::filesystem::remove_all(srcRoot);
+    printf("test restore special symlink no self-truncate: passed\n");
+}
+
+void testBackupDestinationSymlinkSafety(const string &rootDir) {
+    const string srcRoot = rootDir + "/bkp-src";
+    const string dstRoot = rootDir + "/bkp-dst";
+    const string dstLink = rootDir + "/bkp-dst-link";
+    const string outsideFile = rootDir + "/outside-sentinel.txt";
+    std::filesystem::remove_all(srcRoot);
+    std::filesystem::remove_all(dstRoot);
+    std::filesystem::remove_all(dstLink);
+    std::filesystem::remove(outsideFile);
+    assert(mkPath(srcRoot));
+    assert(mkPath(dstRoot));
+
+    auto src = MMKV::mmkvWithID("my_backup_id", MMKV_SINGLE_PROCESS, nullptr, &srcRoot);
+    assert(src);
+    bool setSrc = src->set("secret_val", "k");
+    assert(setSrc);
+    src->sync(MMKV_SYNC);
+    src->close();
+
+    const string sentinelText = "ORIGINAL_SENTINEL";
+    {
+        FILE *fp = fopen(outsideFile.c_str(), "wb");
+        assert(fp);
+        auto written = fwrite(sentinelText.data(), 1, sentinelText.size(), fp);
+        assert(written == sentinelText.size());
+        fclose(fp);
+    }
+
+    const string dstDataPath = dstRoot + "/my_backup_id";
+    int linkRet = symlink(outsideFile.c_str(), dstDataPath.c_str());
+    assert(linkRet == 0);
+
+    bool bkpOk = MMKV::backupOneToDirectory("my_backup_id", dstRoot, &srcRoot);
+    assert(bkpOk);
+
+    // Sentinel outside dstRoot must remain untouched, and dstDataPath is no longer a symlink
+    {
+        FILE *fp = fopen(outsideFile.c_str(), "rb");
+        assert(fp);
+        char buf[64] = {};
+        auto n = fread(buf, 1, sizeof(buf), fp);
+        fclose(fp);
+        assert(string(buf, n) == sentinelText);
+    }
+    assert(!std::filesystem::is_symlink(dstDataPath));
+
+    auto backedUp = MMKV::mmkvWithID("my_backup_id", MMKV_SINGLE_PROCESS, nullptr, &dstRoot);
+    string val;
+    bool gotBacked = backedUp && backedUp->getString("k", val);
+    assert(gotBacked && val == "secret_val");
+    backedUp->close();
+
+    // Parent symlink dstLink -> dstRoot must continue to work intentionally
+    int parentLinkRet = symlink(dstRoot.c_str(), dstLink.c_str());
+    assert(parentLinkRet == 0);
+    src = MMKV::mmkvWithID("my_backup_id", MMKV_SINGLE_PROCESS, nullptr, &srcRoot);
+    assert(src);
+    setSrc = src->set("secret_val_2", "k");
+    assert(setSrc);
+    src->sync(MMKV_SYNC);
+    src->close();
+    bkpOk = MMKV::backupOneToDirectory("my_backup_id", dstLink, &srcRoot);
+    assert(bkpOk);
+    backedUp = MMKV::mmkvWithID("my_backup_id", MMKV_SINGLE_PROCESS, nullptr, &dstRoot);
+    gotBacked = backedUp && backedUp->getString("k", val);
+    assert(gotBacked && val == "secret_val_2");
+    backedUp->close();
+
+    // walkInDir must follow valid file symlinks and ignore broken symlinks
+    const string validLink = dstRoot + "/valid_link";
+    const string brokenLink = dstRoot + "/broken_link";
+    int vRet = symlink(outsideFile.c_str(), validLink.c_str());
+    int bRet = symlink((rootDir + "/nonexistent_target").c_str(), brokenLink.c_str());
+    assert(vRet == 0 && bRet == 0);
+    bool sawValidLink = false;
+    bool sawBrokenLink = false;
+    walkInDir(dstRoot, WalkFile, [&](const MMKVPath_t &path, WalkType) {
+        if (path == validLink) {
+            sawValidLink = true;
+        } else if (path == brokenLink) {
+            sawBrokenLink = true;
+        }
+    });
+    assert(sawValidLink);
+    assert(!sawBrokenLink);
+
+    std::filesystem::remove_all(srcRoot);
+    std::filesystem::remove_all(dstRoot);
+    std::filesystem::remove_all(dstLink);
+    std::filesystem::remove(outsideFile);
+    printf("test backup destination symlink safety: passed\n");
+}
+
+void testCrcSuffixCollisionRejected(const string &rootDir) {
+    const string colDir = rootDir + "/crc-collision";
+    std::filesystem::remove_all(colDir);
+    assert(mkPath(colDir));
+
+    auto kv1 = MMKV::mmkvWithID("collide", MMKV_SINGLE_PROCESS, nullptr, &colDir);
+    assert(kv1);
+    bool set1 = kv1->set("v1", "k");
+    assert(set1);
+    kv1->sync(MMKV_SYNC);
+    assert(MMKV::mmkvWithID("collide.crc", MMKV_SINGLE_PROCESS, nullptr, &colDir) == nullptr);
+    kv1->close();
+    assert(MMKV::mmkvWithID("collide.crc", MMKV_SINGLE_PROCESS, nullptr, &colDir) == nullptr);
+    std::error_code caseEc;
+    if (std::filesystem::equivalent(colDir + "/collide.crc", colDir + "/collide.CRC", caseEc) && !caseEc) {
+        assert(MMKV::mmkvWithID("collide.CRC", MMKV_SINGLE_PROCESS, nullptr, &colDir) == nullptr);
+    }
+
+    kv1 = MMKV::mmkvWithID("collide", MMKV_SINGLE_PROCESS, nullptr, &colDir);
+    string val;
+    bool got1 = kv1 && kv1->getString("k", val);
+    assert(got1 && val == "v1");
+    kv1->close();
+
+    auto kv2 = MMKV::mmkvWithID("only_crc.crc", MMKV_SINGLE_PROCESS, nullptr, &colDir);
+    assert(kv2);
+    bool set2 = kv2->set("v2", "k");
+    assert(set2);
+    kv2->sync(MMKV_SYNC);
+    kv2->close();
+    assert(MMKV::mmkvWithID("only_crc", MMKV_SINGLE_PROCESS, nullptr, &colDir) == nullptr);
+
+    kv2 = MMKV::mmkvWithID("only_crc.crc", MMKV_SINGLE_PROCESS, nullptr, &colDir);
+    bool got2 = kv2 && kv2->getString("k", val);
+    assert(got2 && val == "v2");
+    kv2->close();
+
+    std::filesystem::remove_all(colDir);
+    printf("test crc suffix collision rejected: passed\n");
 }
 
 void testRemove(MMKV *mmkv) {
@@ -1330,6 +1663,7 @@ int main(int argc, char *argv[]) {
     testTinyFileRecovery(rootDir);
     testCodedOutputBounds();
     testExpirationOverflow();
+    testGetExpireTimeForKey();
     testExpirationAlignment();
     testArmCRC32();
 #ifndef MMKV_DISABLE_CRYPT
@@ -1351,6 +1685,12 @@ int main(int argc, char *argv[]) {
 #endif
     testFirstReadAfterReopenRespectsExpiration();
     testReadOnlyExpiration();
+    testReadOnlyRejectsSet();
     testFirstWriteAfterReopenPreservesValue();
     testFirstWriteAfterReopenOverloads();
+    testReadOnlyDoesNotDeleteCorruptedFile(rootDir);
+    testRestoreAllNonCanonicalRoot(rootDir);
+    testRestoreSpecialSymlinkNoSelfTruncate(rootDir);
+    testBackupDestinationSymlinkSafety(rootDir);
+    testCrcSuffixCollisionRejected(rootDir);
 }

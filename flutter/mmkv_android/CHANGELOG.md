@@ -1,4 +1,10 @@
 # MMKV Platform Android Change Log
+## v2.5.0 / 2026-12-16
+* Added `getExpireTimeForKey(key)` to check when a key expires.
+* Added `rotateIVOnFirstWrite` for encrypted stores. Enabling it rewrites the store with a fresh initialization vector on the first write after each load.
+* Fixed a crash when Android and Flutter code initialize MMKV at the same time.
+* Fixed a stack overflow in MMKV's Android logging handler when a native thread was not attached to the JVM.
+
 ## v2.4.3 / 2026-10-16
 * Keep up with native lib v2.4.3.
 * Prevent a plugin detach crash when `libmmkv.so` is unavailable for the device ABI ([#1687](https://github.com/tencent/mmkv/pull/1687)).

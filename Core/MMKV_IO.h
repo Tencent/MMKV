@@ -26,6 +26,8 @@
 
 MMKV_NAMESPACE_BEGIN
 
+// A null argument selects the default root. A null result means no usable root.
+const MMKVPath_t *resolveStorageRoot(const MMKVPath_t *rootPath);
 std::string mmapedKVKey(const std::string &mmapID, const MMKVPath_t *rootPath = nullptr, bool alreadyAbsolute = false);
 std::string legacyMmapedKVKey(const std::string &mmapID, const MMKVPath_t *rootPath = nullptr);
 #ifndef MMKV_ANDROID
@@ -34,6 +36,7 @@ MMKVPath_t mappedKVPathWithID(const std::string &mmapID, const MMKVPath_t *rootP
 MMKVPath_t mappedKVPathWithID(const std::string &mmapID, const MMKVPath_t *rootPath, MMKVMode mode = MMKV_MULTI_PROCESS, bool alreadyAbsolute = false);
 #endif
 MMKVPath_t crcPathWithPath(const MMKVPath_t &kvPath);
+bool hasCrcSuffixCollision(const std::string &mmapID, const MMKVPath_t &rootDir);
 
 MMKVRecoverStrategic onMMKVCRCCheckFail(const std::string &mmapID);
 MMKVRecoverStrategic onMMKVFileLengthError(const std::string &mmapID);

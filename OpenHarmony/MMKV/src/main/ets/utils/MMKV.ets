@@ -142,6 +142,8 @@ export class MMKV {
 
     /**
      * Create the default MMKV instance in customize process mode, with an encryption key.
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      * @param mode The process mode of the MMKV instance, defaults to {@link MMKV.SINGLE_PROCESS_MODE}.
      * @param cryptKey The encryption key of the MMKV instance (no more than 16 bytes).
      * @returns The default MMKV instance.
@@ -163,7 +165,7 @@ export class MMKV {
         let mode = config.mode ?? MMKV.SINGLE_PROCESS_MODE;
         let handle: bigint = native.getDefaultMMKV(mode, config.cryptKey, config.aes256, config.expectedCapacity,
             enableKeyExpire, config.expiredInSeconds, config.enableCompareBeforeSet, config.recover,
-            config.itemSizeLimit);
+            config.itemSizeLimit, config.rotateIVOnFirstWrite);
         if (!handle) {
             throw new Error('Fail to create the default MMKV instance in NAPI.');
         }
@@ -172,6 +174,8 @@ export class MMKV {
 
     /**
      * Create an MMKV instance.
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      * @param mmapID The unique ID of the MMKV instance.
      * @param mode The process mode of the MMKV instance, defaults to {@link MMKV.SINGLE_PROCESS_MODE}.
      * @param cryptKey The encryption key of the MMKV instance (no more than 16 bytes).
@@ -199,7 +203,7 @@ export class MMKV {
         let mode = config.mode ?? MMKV.SINGLE_PROCESS_MODE;
         let handle: bigint = native.mmkvWithID(mmapID, mode, config.cryptKey, config.rootPath, config.expectedCapacity,
             config.aes256, enableKeyExpire, config.expiredInSeconds, config.enableCompareBeforeSet, config.recover,
-            config.itemSizeLimit);
+            config.itemSizeLimit, config.rotateIVOnFirstWrite);
         if (!handle) {
             throw new Error('Fail to create an MMKV instance [' + mmapID + '] in NAPI.');
         }
@@ -742,6 +746,8 @@ export class MMKV {
     /**
      * Transform plain text into encrypted text, or vice versa by passing a null encryption key.
      * You can also change existing crypt key with a different cryptKey.
+     * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+     * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
      *
      * @param cryptKey The new encryption key (no more than 16 bytes).
      * @return true if success, otherwise false.
@@ -894,6 +900,15 @@ export class MMKV {
     public static readonly ExpireInYear = 365 * 24 * 60 * 60;
 
     /**
+     * Get the stored expiration time as absolute Unix seconds, not a remaining duration.
+     * Returns 0 when expiration is disabled, the key is missing, or it never expires.
+     * An expired key can retain its timestamp until another operation removes it.
+     */
+    public getExpireTimeForKey(key: string): number {
+        return native.getExpireTimeForKey(this.nativeHandle, key);
+    }
+
+    /**
      * Enable auto key expiration. This is a upgrade operation, the file format will change.
      * And the file won't be accessed correctly by older version (v1.2.16) of MMKV.
      * NOTICE: enableCompareBeforeSet will be invalid when Expiration is on
@@ -979,7 +994,8 @@ export class MMKV {
     public static mmkvWithAshmemFDConfig(mmapID: string, fd: number, metaFD: number, config: MMKVConfig): MMKV {
         let enableKeyExpire = (config.enableKeyExpire == undefined) ? -1 : (config.enableKeyExpire == true ? 1 : 0);
         let handle: bigint = native.mmkvWithAshmemFD(mmapID, fd, metaFD, config.cryptKey, config.aes256, enableKeyExpire,
-            config.expiredInSeconds, config.enableCompareBeforeSet, config.recover, config.itemSizeLimit);
+            config.expiredInSeconds, config.enableCompareBeforeSet, config.recover, config.itemSizeLimit,
+            config.rotateIVOnFirstWrite);
         if (!handle) {
             throw new Error('Fail to create an MMKV instance [' + mmapID + '] in NAPI.');
         }
@@ -1094,7 +1110,7 @@ class NameSpace {
         let mode = config.mode ?? MMKV.SINGLE_PROCESS_MODE;
         let handle: bigint = native.mmkvWithID(mmapID, mode, config.cryptKey, config.rootPath, config.expectedCapacity,
             config.aes256, enableKeyExpire, config.expiredInSeconds, config.enableCompareBeforeSet, config.recover,
-            config.itemSizeLimit);
+            config.itemSizeLimit, config.rotateIVOnFirstWrite);
         if (!handle) {
             throw new Error('Fail to create an MMKV instance [' + mmapID + '] in NAPI.');
         }

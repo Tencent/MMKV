@@ -11,7 +11,7 @@ val usePublishedMMKV = providers.gradleProperty("MMKV_USE_PUBLISHED").orNull == 
 // opt-in so normal imports and aggregate builds only use supported targets.
 val enableDesktop = !usePublishedMMKV &&
     providers.gradleProperty("MMKV_ENABLE_DESKTOP").orNull == "true"
-val mmkvVersion = providers.gradleProperty("VERSION_NAME").getOrElse("2.4.3")
+val mmkvVersion = providers.gradleProperty("VERSION_NAME").getOrElse("2.5.0")
 
 kotlin {
     androidTarget {

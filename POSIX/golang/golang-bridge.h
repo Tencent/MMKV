@@ -18,6 +18,10 @@
  * limitations under the License.
  */
 
+#if defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ != 8
+#    error "MMKV Go binding requires a 64-bit architecture (32-bit is not supported since v2.0.0)."
+#endif
+
 #ifdef __cplusplus
 #    include <cstdint>
 extern "C" {
@@ -57,6 +61,8 @@ typedef struct {
     int32_t recover;
 
     uint32_t itemSizeLimit;
+
+    bool rotateIVOnFirstWrite;
 } MMKVCreationConfig_t;
 
 void mmkvInitialize(GoStringWrap_t rootDir, int32_t logLevel, bool redirect);
@@ -125,6 +131,7 @@ uint64_t restoreAllFromDirectory(GoStringWrap_t srcDir, GoStringWrap_t dstDir);
 
 bool enableAutoExpire(void *handle, uint32_t expireDuration);
 bool disableAutoExpire(void *handle);
+uint32_t getExpireTimeForKey(void *handle, GoStringWrap_t oKey);
 bool enableCompareBeforeSet(void *handle);
 bool disableCompareBeforeSet(void *handle);
 

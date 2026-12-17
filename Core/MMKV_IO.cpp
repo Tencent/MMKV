@@ -63,11 +63,11 @@ namespace fs = std::filesystem;
 using KVHolderRet_t = std::pair<bool, KeyValueHolder>;
 extern ThreadLock *g_instanceLock;
 extern unordered_map<string, MMKV *> *g_instanceDic;
-extern MMKVPath_t g_realRootDir;
 
 MMKV_NAMESPACE_BEGIN
 
 void MMKV::loadFromFile() {
+    m_needRotateIVOnFirstWrite = false;
     loadMetaInfoAndCheck();
 #ifndef MMKV_DISABLE_CRYPT
     if (m_crypter) {
@@ -135,6 +135,11 @@ void MMKV::loadFromFile() {
             if (needFullWriteback && !isReadOnly()) {
                 fullWriteback();
             }
+#ifndef MMKV_DISABLE_CRYPT
+            if (!needFullWriteback && m_crypter && m_rotateIVOnFirstWrite && !isReadOnly()) {
+                m_needRotateIVOnFirstWrite = true;
+            }
+#endif
         } else {
             // file not valid or empty, discard everything
             SCOPED_LOCK(m_exclusiveProcessLock);
@@ -224,6 +229,9 @@ static bool deleteOrRenameFile(const MMKVPath_t &src) {
 }
 
 bool MMKV::checkFileHasDiskError() {
+    if (isReadOnly()) {
+        return false;
+    }
     if (m_isSecondLoad) {
         return false;
     }
@@ -553,7 +561,7 @@ static pair<MMBuffer, size_t> prepareEncode(MMKVVector &&vec) {
 // since we use append mode, when -[setData: forKey:] many times, space may not be enough
 // try a full rewrite to make space
 bool MMKV::ensureMemorySize(size_t newSize) {
-    if (!isFileValid()) {
+    if (!isFileValid() || !m_output) {
         MMKVWarning("[%s] file not valid", m_mmapID.c_str());
         return false;
     }
@@ -567,8 +575,13 @@ bool MMKV::ensureMemorySize(size_t newSize) {
         return false;
     }
     auto exceedsActualSize = m_actualSize > maximumActualSize - newSize;
+#ifndef MMKV_DISABLE_CRYPT
+    bool needRotateIV = m_crypter && m_needRotateIVOnFirstWrite;
+#else
+    bool needRotateIV = false;
+#endif
     if (newSize >= m_output->spaceLeft() || (m_crypter ? m_dicCrypt->empty() : m_dic->empty()) ||
-        exceedsActualSize) {
+        exceedsActualSize || needRotateIV) {
         // remove expired keys
         if (m_enableKeyExpire) {
             filterExpiredKeys();
@@ -601,6 +614,19 @@ bool MMKV::checkSizeLimit(size_t size, const MMBuffer &keyData, uint32_t originK
         return false;
     }
     return true;
+}
+
+void MMKV::syncOutputAfterTruncateFailure() {
+    delete m_output;
+    m_output = nullptr;
+    if (m_file->isFileValid()) {
+        auto ptr = (uint8_t *) m_file->getMemory();
+        auto fileSize = m_file->getFileSize();
+        if (ptr && fileSize >= Fixed32Size && m_actualSize <= fileSize - Fixed32Size) {
+            m_output = new CodedOutputData(ptr + Fixed32Size, fileSize - Fixed32Size);
+            m_output->seek(m_actualSize);
+        }
+    }
 }
 
 // try a full rewrite to make space
@@ -638,6 +664,7 @@ bool MMKV::expandAndWriteBack(size_t newSize, std::pair<mmkv::MMBuffer, size_t> 
         // if we can't extend size, rollback to old state
         // this is a good place to mock enlarging file failure
         if (!m_file->truncate(fileSize)) {
+            syncOutputAfterTruncateFailure();
             return false;
         }
 
@@ -758,7 +785,7 @@ mmkv::MMBuffer MMKV::getDataForKey(MMKVKey_t key) {
 
 #ifndef MMKV_DISABLE_CRYPT
 // for Apple watch simulator
-#    if defined(TARGET_OS_SIMULATOR) && defined(TARGET_CPU_X86)
+#    if TARGET_OS_SIMULATOR && TARGET_CPU_X86
 static AESCryptStatus t_status;
 #    else
 thread_local AESCryptStatus t_status;
@@ -767,6 +794,10 @@ thread_local AESCryptStatus t_status;
 
 bool MMKV::setDataForKey(MMBuffer &&data, MMKVKey_t key, bool isDataHolder) {
     if ((!isDataHolder && data.length() == 0) || isKeyEmpty(key)) {
+        return false;
+    }
+    if (isReadOnly()) {
+        MMKVWarning("[%s] file readonly", m_mmapID.c_str());
         return false;
     }
     uint32_t ignoredValueLength = 0;
@@ -1146,7 +1177,7 @@ KVHolderRet_t MMKV::doOverrideDataWithKey(const MMBuffer &data,
 }
 
 bool MMKV::checkSizeForOverride(size_t size) {
-    if (!isFileValid()) {
+    if (!isFileValid() || !m_output) {
         MMKVWarning("[%s] file not valid", m_mmapID.c_str());
         return false;
     }
@@ -1237,7 +1268,8 @@ KVHolderRet_t MMKV::overrideDataWithKey(const MMBuffer &data, const KeyValueHold
 }
 
 bool MMKV::fullWriteback(AESCrypt *newCrypter, bool onlyWhileExpire) {
-    if (m_hasFullWriteback) {
+    // Explicit expiration cleanup must recheck keys even after a complete writeback.
+    if (m_hasFullWriteback && !(onlyWhileExpire && m_enableKeyExpire)) {
         return true;
     }
     if (m_needLoadFromFile) {
@@ -1254,7 +1286,9 @@ bool MMKV::fullWriteback(AESCrypt *newCrypter, bool onlyWhileExpire) {
 
     if (mmkv_unlikely(m_enableKeyExpire)) {
         auto expiredCount = filterExpiredKeys();
-        if (onlyWhileExpire && expiredCount == 0) {
+        if (expiredCount > 0) {
+            m_hasFullWriteback = false;
+        } else if (onlyWhileExpire || m_hasFullWriteback) {
             return true;
         }
     }
@@ -1481,6 +1515,9 @@ bool MMKV::doFullWriteBack(pair<MMBuffer, size_t> prepared, AESCrypt *newCrypter
         recalculateCRCDigestWithIV(nullptr);
     }
     m_hasFullWriteback = true;
+    if (encrypter) {
+        m_needRotateIVOnFirstWrite = false;
+    }
     // make sure lastConfirmedMetaInfo is saved if needed
     if (needSync) {
         sync(MMKV_SYNC);
@@ -1640,6 +1677,7 @@ void MMKV::trim() {
     MMKVInfo("trimming %s from %zu to %zu, actualSize %zu", m_mmapID.c_str(), oldSize, fileSize, m_actualSize);
 
     if (!m_file->truncate(fileSize)) {
+        syncOutputAfterTruncateFailure();
         return;
     }
     fileSize = m_file->getFileSize();
@@ -1755,9 +1793,6 @@ size_t MMKV::importFrom(MMKV *src) {
 }
 
 static std::pair<MMKVPath_t, MMKVPath_t> getStorage(const std::string &mmapID, const MMKVPath_t *relatePath, std::string& realID, std::string& mmapKey) {
-    relatePath = relatePath ? relatePath : &g_realRootDir;
-    auto ns = MMKV::nameSpace(*relatePath);
-    relatePath = &ns.getRootDir();
 #ifdef MMKV_ANDROID
     auto migrateStatus = tryMigrateLegacyMMKVFile(mmapID, relatePath, true);
     if (migrateStatus == MigrateStatus::NoneExist) {
@@ -1791,7 +1826,8 @@ static std::pair<MMKVPath_t, MMKVPath_t> getStorage(const std::string &mmapID, c
 }
 
 bool MMKV::isFileValid(const string &mmapID, const MMKVPath_t *relatePath) {
-    if (!g_instanceLock) {
+    relatePath = resolveStorageRoot(relatePath);
+    if (!relatePath) {
         return false;
     }
     SCOPED_LOCK(g_instanceLock);
@@ -1838,7 +1874,8 @@ bool MMKV::isFileValid(const string &mmapID, const MMKVPath_t *relatePath) {
 }
 
 bool MMKV::removeStorage(const std::string &mmapID, const MMKVPath_t *relatePath) {
-    if (!g_instanceLock) {
+    relatePath = resolveStorageRoot(relatePath);
+    if (!relatePath) {
         return false;
     }
     SCOPED_LOCK(g_instanceLock);
@@ -1879,7 +1916,8 @@ bool MMKV::removeStorage(const std::string &mmapID, const MMKVPath_t *relatePath
 }
 
 bool MMKV::checkExist(const std::string &mmapID, const MMKVPath_t *relatePath) {
-    if (!g_instanceLock) {
+    relatePath = resolveStorageRoot(relatePath);
+    if (!relatePath) {
         return false;
     }
     SCOPED_LOCK(g_instanceLock);

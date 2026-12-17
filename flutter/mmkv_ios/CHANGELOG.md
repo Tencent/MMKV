@@ -1,4 +1,11 @@
 # MMKV Platform iOS Change Log
+## v2.5.0 / 2026-12-16
+* Raised the minimum iOS deployment target to 15.0.
+* Added `getExpireTimeForKey(key)` on iOS and macOS.
+* Added `rotateIVOnFirstWrite` for encrypted stores. Enabling it rewrites the store with a fresh initialization vector on the first write after each load.
+* Fixed key corruption when writing to separate encrypted stores concurrently.
+* Fixed a conflict that could cause simultaneous backups to fail.
+
 ## v2.4.3 / 2026-10-16
 * Keep up with native lib v2.4.3 encryption, expiration, import, and file-recovery fixes.
 

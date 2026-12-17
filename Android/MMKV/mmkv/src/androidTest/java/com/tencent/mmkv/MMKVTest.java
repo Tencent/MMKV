@@ -24,6 +24,7 @@ import static org.junit.Assert.*;
 
 import android.content.Context;
 import android.content.Intent;
+import android.os.Parcel;
 import android.os.SystemClock;
 import androidx.test.InstrumentationRegistry;
 import java.util.HashSet;
@@ -261,6 +262,50 @@ public class MMKVTest {
     }
 
     @Test
+    public void testGetExpireTimeForKey() throws InterruptedException {
+        MMKV kv = MMKV.mmkvWithID("expireTimeTest");
+        kv.clearAll();
+        try {
+            assertTrue(kv.disableAutoKeyExpire());
+            assertTrue(kv.encode("disabled", true));
+            assertEquals(0L, kv.getExpireTimeForKey("disabled"));
+            assertEquals(0L, kv.getExpireTimeForKey("missing"));
+
+            assertTrue(kv.enableAutoKeyExpire(60));
+            assertEquals(0L, kv.getExpireTimeForKey("missing"));
+            assertTrue(kv.encode("never", true, MMKV.ExpireNever));
+            assertEquals(0L, kv.getExpireTimeForKey("never"));
+
+            long before = System.currentTimeMillis() / 1000;
+            assertTrue(kv.encode("default", true));
+            long after = System.currentTimeMillis() / 1000;
+            long defaultExpiration = kv.getExpireTimeForKey("default");
+            assertTrue(defaultExpiration >= before + 60);
+            assertTrue(defaultExpiration <= after + 60);
+
+            // A uint32_t timestamp must remain positive across JNI, including after 2038.
+            assertTrue(kv.encode("unsigned", true, -1));
+            assertEquals(0xFFFFFFFFL, kv.getExpireTimeForKey("unsigned"));
+
+            assertTrue(kv.encode("expired", true, 1));
+            long expiration = kv.getExpireTimeForKey("expired");
+            assertTrue(expiration > 0);
+            Thread.sleep(2100);
+            assertEquals(expiration, kv.getExpireTimeForKey("expired"));
+            assertFalse(kv.containsKey("expired"));
+            assertEquals(0L, kv.getExpireTimeForKey("expired"));
+
+            kv.removeValueForKey("default");
+            assertEquals(0L, kv.getExpireTimeForKey("default"));
+            assertTrue(kv.disableAutoKeyExpire());
+            assertEquals(0L, kv.getExpireTimeForKey("unsigned"));
+        } finally {
+            kv.clearAll();
+            kv.close();
+        }
+    }
+
+    @Test
     public void testExpirationOverflow() {
         MMKV kv = MMKV.mmkvWithID("expirationOverflowTest");
         kv.clearAll();
@@ -334,5 +379,62 @@ public class MMKVTest {
         SystemClock.sleep(1000 * 3);
         ret = mmkv.tryLock();
         assertEquals(ret, true);
+    }
+
+    @Test
+    public void testParcelableMMKVUnencrypted() {
+        Context appContext = InstrumentationRegistry.getTargetContext();
+        MMKV ashmemMMKV = MMKV.mmkvWithAshmemID(appContext, "testAshmemUnencrypted", 4096, MMKV.MULTI_PROCESS_MODE, null);
+        assertNotNull(ashmemMMKV);
+        ashmemMMKV.encode("test_key_unencrypted", 98765);
+
+        ParcelableMMKV original = new ParcelableMMKV(ashmemMMKV);
+        Parcel parcel = Parcel.obtain();
+        try {
+            original.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+
+            ParcelableMMKV unmarshaled = ParcelableMMKV.CREATOR.createFromParcel(parcel);
+            assertNotNull("Unmarshaled ParcelableMMKV should not be null", unmarshaled);
+
+            MMKV recovered = unmarshaled.toMMKV();
+            assertNotNull("Recovered MMKV should not be null", recovered);
+            assertEquals(ashmemMMKV.mmapID(), recovered.mmapID());
+
+            // Ensure the sender's Ashmem MMKV instance remains operational and its FDs are intact
+            assertEquals(98765, ashmemMMKV.decodeInt("test_key_unencrypted"));
+            assertTrue(ashmemMMKV.encode("sender_alive_check", true));
+            assertTrue(ashmemMMKV.decodeBool("sender_alive_check"));
+        } finally {
+            ashmemMMKV.clearAll();
+            parcel.recycle();
+        }
+    }
+
+    @Test
+    public void testParcelableMMKVEncrypted() {
+        Context appContext = InstrumentationRegistry.getTargetContext();
+        MMKV ashmemMMKV = MMKV.mmkvWithAshmemID(appContext, "testAshmemEncrypted", 4096, MMKV.MULTI_PROCESS_MODE, "MyAshmemKey");
+        assertNotNull(ashmemMMKV);
+        ashmemMMKV.encode("test_key_encrypted", "secret_value");
+
+        ParcelableMMKV original = new ParcelableMMKV(ashmemMMKV);
+        Parcel parcel = Parcel.obtain();
+        try {
+            original.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+
+            ParcelableMMKV unmarshaled = ParcelableMMKV.CREATOR.createFromParcel(parcel);
+            assertNotNull("Unmarshaled encrypted ParcelableMMKV should not be null", unmarshaled);
+
+            MMKV recovered = unmarshaled.toMMKV();
+            assertNotNull("Recovered encrypted MMKV should not be null", recovered);
+            assertEquals(ashmemMMKV.mmapID(), recovered.mmapID());
+
+            assertEquals("secret_value", ashmemMMKV.decodeString("test_key_encrypted"));
+        } finally {
+            ashmemMMKV.clearAll();
+            parcel.recycle();
+        }
     }
 }

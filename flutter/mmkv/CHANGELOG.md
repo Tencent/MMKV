@@ -1,4 +1,14 @@
 # MMKV for Flutter Change Log
+## v2.5.0 / 2026-12-16
+* Raised the minimum iOS deployment target to 15.0.
+* If your app also depends on native MMKV, upgrade it to v2.5.0. Opening a store requires the updated native API even when IV rotation is disabled.
+* Set `rotateIVOnFirstWrite: true` to reduce the risk of reusing an initialization vector (IV) after restoring an encrypted snapshot. This option is off by default. It rewrites the entire store with a fresh IV on the first write after each load.
+* AES-CFB encryption protects confidentiality. IV rotation does not prevent file tampering or rollback.
+* Backups and restores now skip copies when both paths refer to the same file, preventing data loss.
+* Added `getExpireTimeForKey(key)` on all platforms. It returns the stored expiration time in Unix seconds without removing expired entries. It returns `0` for missing or non-expiring keys or when expiration is disabled.
+* `allNonExpiredKeys` and `countNonExpiredKeys` now consistently exclude expired keys.
+* Encoding a value in a read-only store now returns `false` and leaves the existing value intact.
+
 ## v2.4.3 / 2026-10-16
 * Keep up with MMKV native libraries v2.4.3, including encryption, expiration, import, and file-recovery fixes.
 * Android: Prevent a plugin detach crash when the native library is unavailable for the device ABI ([#1687](https://github.com/tencent/mmkv/pull/1687)).

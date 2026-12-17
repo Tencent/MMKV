@@ -66,6 +66,7 @@ internal interface MMKVLib : Library {
 
     fun mmkv_all_keys(handle: Pointer, lengthPtr: LongByReference, filterExpire: Boolean): Pointer?
     fun mmkv_contains_key(handle: Pointer, key: String): Boolean
+    fun mmkv_get_expire_time_for_key(handle: Pointer, key: String): Int
     fun mmkv_count(handle: Pointer, filterExpire: Boolean): Long
     fun mmkv_total_size(handle: Pointer): Long
     fun mmkv_actual_size(handle: Pointer): Long
@@ -136,7 +137,7 @@ internal interface MMKVLib : Library {
 @Structure.FieldOrder(
     "mode", "cryptKey", "aes256", "rootPath", "expectedCapacity",
     "enableKeyExpire", "expiredInSeconds", "enableCompareBeforeSet",
-    "recover", "itemSizeLimit"
+    "recover", "itemSizeLimit", "rotateIVOnFirstWrite"
 )
 internal open class JnaMMKVConfig : Structure() {
     @JvmField var mode: Int = MMKVMode.SINGLE_PROCESS
@@ -149,6 +150,7 @@ internal open class JnaMMKVConfig : Structure() {
     @JvmField var enableCompareBeforeSet: Boolean = false
     @JvmField var recover: Int = -1
     @JvmField var itemSizeLimit: Int = 0
+    @JvmField var rotateIVOnFirstWrite: Boolean = false
 
     class ByValue : JnaMMKVConfig(), Structure.ByValue
 }
@@ -335,6 +337,7 @@ actual class MMKV internal constructor(handle: Pointer) {
     // region Key management
 
     actual fun containsKey(key: String): Boolean = lib.mmkv_contains_key(handle, key.requireValidMMKVKey())
+    actual fun getExpireTimeForKey(key: String): UInt = lib.mmkv_get_expire_time_for_key(handle, key.requireValidMMKVKey()).toUInt()
     actual fun countNonExpiredKeys(): Long = lib.mmkv_count(handle, true)
 
     actual fun allNonExpiredKeys(): List<String> {
@@ -437,6 +440,7 @@ internal fun MMKVConfig.toJna(): JnaMMKVConfig.ByValue {
         MMKVRecoverStrategic.OnErrorRecover -> 1
     }
     cfg.itemSizeLimit = itemSizeLimit.toInt()
+    cfg.rotateIVOnFirstWrite = rotateIVOnFirstWrite
     return cfg
 }
 

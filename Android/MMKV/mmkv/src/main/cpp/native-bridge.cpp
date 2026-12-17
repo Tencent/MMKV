@@ -30,6 +30,7 @@
 #    include <jni.h>
 #    include <string>
 #    include <android/api-level.h>
+#    include <android/log.h>
 
 using namespace std;
 using namespace mmkv;
@@ -69,12 +70,10 @@ public:
     bool isLogRedirecting() const { return m_logRedirecting; }
 
     void mmkvLog(MMKVLogLevel level, const char *file, int line, const char *function, MMKVLog_t message) override {
-        if (m_logRedirecting) {
-            if (g_androidLogHandler) {
-                g_androidLogHandler(level, file, line, function, message.c_str());
-            } else {
-                mmkv::mmkvLog(level, file, line, function, message);
-            }
+        if (!m_logRedirecting) {
+            logToAndroid(level, file, line, function, message);
+        } else if (g_androidLogHandler) {
+            g_androidLogHandler(level, file, line, function, message.c_str());
         } else {
             mmkv::mmkvLog(level, file, line, function, message);
         }
@@ -121,6 +120,9 @@ public:
     }
 
     void onMMKVContentLoadSuccessfully(const std::string &mmapID) override {
+        if (!m_hasCallback) {
+            return;
+        }
         auto currentEnv = getCurrentEnv();
         if (currentEnv && g_callbackOnContentLoaded) {
             jstring str = string2jstring(currentEnv, mmapID);
@@ -133,11 +135,16 @@ public:
 static JNIMMKVHandler g_jniHandler;
 }
 
-#define InternalLogError(format, ...) \
-    internalLogWithLevel(MMKV_NAMESPACE_PREFIX::MMKVLogError, __MMKV_FILE_NAME__, __func__, __LINE__, format, ##__VA_ARGS__)
+#ifdef ENABLE_MMKV_LOG
+#    define InternalLogError(format, ...) \
+        internalLogWithLevel(MMKV_NAMESPACE_PREFIX::MMKVLogError, __MMKV_FILE_NAME__, __func__, __LINE__, format, ##__VA_ARGS__)
 
-#define InternalLogInfo(format, ...) \
-    internalLogWithLevel(MMKV_NAMESPACE_PREFIX::MMKVLogInfo, __MMKV_FILE_NAME__, __func__, __LINE__, format, ##__VA_ARGS__)
+#    define InternalLogInfo(format, ...) \
+        internalLogWithLevel(MMKV_NAMESPACE_PREFIX::MMKVLogInfo, __MMKV_FILE_NAME__, __func__, __LINE__, format, ##__VA_ARGS__)
+#else
+#    define InternalLogError(format, ...) {}
+#    define InternalLogInfo(format, ...) {}
+#endif
 
 extern "C" JNIEXPORT JNICALL jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     g_currentJVM = vm;
@@ -232,7 +239,7 @@ MMKV_JNI void jniInitialize(JNIEnv *env, jobject obj, jstring rootDir, jstring c
         MMKV::initializeMMKV(kstr, (MMKVLogLevel) logLevel, handler);
         env->ReleaseStringUTFChars(rootDir, kstr);
 
-        g_android_tmpDir = jstring2string(env, cacheDir);
+        setAndroidTmpDir(jstring2string(env, cacheDir));
 
         if (hasCallback == JNI_TRUE || logReDirecting == JNI_TRUE) {
             MMKV::registerHandler(&g_jniHandler);
@@ -301,14 +308,19 @@ static JNIEnv *getCurrentEnv() {
         auto ret = g_currentJVM->GetEnv(reinterpret_cast<void **>(&currentEnv), JNI_VERSION_1_6);
         if (ret == JNI_OK) {
             return currentEnv;
-        } else {
-            MMKVError("fail to get current JNIEnv: %d", ret);
         }
+#ifdef ENABLE_MMKV_LOG
+        // Native threads may be detached. MMKVError would re-enter this function via the log handler.
+        if (ret != JNI_EDETACHED && MMKVLogError >= g_currentLogLevel) {
+            __android_log_print(ANDROID_LOG_ERROR, "MMKV", "fail to get current JNIEnv: %d", ret);
+        }
+#endif
     }
     return nullptr;
 }
 
 extern "C" void internalLogWithLevel(MMKVLogLevel level, const char *filename, const char *func, int line, const char *format, ...) {
+#ifdef ENABLE_MMKV_LOG
     if (level >= g_currentLogLevel) {
         std::string message;
         char buffer[16];
@@ -329,17 +341,14 @@ extern "C" void internalLogWithLevel(MMKVLogLevel level, const char *filename, c
             va_end(args);
         }
 
-        if (g_cls && g_mmkvLogID) {
-            mmkvLog(level, filename, line, func, message);
-        } else {
-            _MMKVLogWithLevel(level, filename, func, line, message.c_str());
-        }
+        mmkvLog(level, filename, line, func, message);
     }
+#endif
 }
 
 static void mmkvLog(MMKVLogLevel level, const char *file, int line, const char *function, const std::string &message) {
-    auto currentEnv = getCurrentEnv();
-    if (currentEnv && g_mmkvLogID) {
+    auto currentEnv = (g_cls && g_mmkvLogID) ? getCurrentEnv() : nullptr;
+    if (currentEnv) {
         jstring oFile = string2jstring(currentEnv, string(file));
         jstring oFunction = string2jstring(currentEnv, string(function));
         jstring oMessage = string2jstring(currentEnv, message);
@@ -350,6 +359,8 @@ static void mmkvLog(MMKVLogLevel level, const char *file, int line, const char *
         currentEnv->DeleteLocalRef(oMessage);
         currentEnv->DeleteLocalRef(oFunction);
         currentEnv->DeleteLocalRef(oFile);
+    } else {
+        logToAndroid(level, file, line, function, message);
     }
 }
 
@@ -359,7 +370,8 @@ static void androidLogWrapper(MMKVLogLevel level, const char *file, int line, co
 
 MMKV_JNI jlong getMMKVWithID(JNIEnv *env, jobject, jstring mmapID, jint mode, jstring cryptKey, jstring rootPath,
                              jlong expectedCapacity, jboolean aes256, jint enableKeyExpire, jint expiredInSeconds,
-                             jboolean enableCompareBeforeSet, jint recover, jint itemSizeLimit) {
+                             jboolean enableCompareBeforeSet, jint recover, jint itemSizeLimit,
+                             jboolean rotateIVOnFirstWrite) {
     MMKV *kv = nullptr;
     if (!mmapID) {
         return (jlong) kv;
@@ -384,6 +396,7 @@ MMKV_JNI jlong getMMKVWithID(JNIEnv *env, jobject, jstring mmapID, jint mode, js
         config.recover = static_cast<MMKVRecoverStrategic>(recover);
     }
     config.itemSizeLimit = itemSizeLimit;
+    config.rotateIVOnFirstWrite = rotateIVOnFirstWrite;
 
     bool done = false;
 #    ifndef MMKV_DISABLE_CRYPT
@@ -417,7 +430,8 @@ MMKV_JNI jlong getMMKVWithID(JNIEnv *env, jobject, jstring mmapID, jint mode, js
 
 MMKV_JNI jlong getDefaultMMKV(JNIEnv *env, jobject obj, jint mode, jstring cryptKey, jlong expectedCapacity,
                               jboolean aes256, jint enableKeyExpire, jint expiredInSeconds,
-                              jboolean enableCompareBeforeSet, jint recover, jint itemSizeLimit) {
+                              jboolean enableCompareBeforeSet, jint recover, jint itemSizeLimit,
+                              jboolean rotateIVOnFirstWrite) {
     MMKV *kv = nullptr;
 
     auto config = MMKVConfig();
@@ -438,6 +452,7 @@ MMKV_JNI jlong getDefaultMMKV(JNIEnv *env, jobject obj, jint mode, jstring crypt
         config.recover = static_cast<MMKVRecoverStrategic>(recover);
     }
     config.itemSizeLimit = itemSizeLimit;
+    config.rotateIVOnFirstWrite = rotateIVOnFirstWrite;
 
 #    ifndef MMKV_DISABLE_CRYPT
     if (cryptKey) {
@@ -767,6 +782,15 @@ MMKV_JNI jboolean containsKey(JNIEnv *env, jobject instance, jlong handle, jstri
         return (jboolean) kv->containsKey(key);
     }
     return (jboolean) false;
+}
+
+MMKV_JNI jlong getExpireTimeForKey(JNIEnv *env, jobject instance, jlong handle, jstring oKey) {
+    MMKV *kv = reinterpret_cast<MMKV *>(handle);
+    if (kv && oKey) {
+        string key = jstring2string(env, oKey);
+        return static_cast<jlong>(kv->getExpireTimeForKey(key));
+    }
+    return 0;
 }
 
 MMKV_JNI jlong count(JNIEnv *env, jobject instance, jlong handle, jboolean filterExpire) {
@@ -1261,8 +1285,8 @@ static JNINativeMethod g_methods[] = {
     {"ashmemFD", "()I", (void *) mmkv::ashmemFD},
     {"ashmemMetaFD", "()I", (void *) mmkv::ashmemMetaFD},
     {"jniInitialize", "(Ljava/lang/String;Ljava/lang/String;IZZJ)V", (void *) mmkv::jniInitialize},
-    {"getMMKVWithID", "(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;JZIIZII)J", (void *) mmkv::getMMKVWithID},
-    {"getDefaultMMKV", "(ILjava/lang/String;JZIIZII)J", (void *) mmkv::getDefaultMMKV},
+    {"getMMKVWithID", "(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;JZIIZIIZ)J", (void *) mmkv::getMMKVWithID},
+    {"getDefaultMMKV", "(ILjava/lang/String;JZIIZIIZ)J", (void *) mmkv::getDefaultMMKV},
     {"getMMKVWithAshmemFD", "(Ljava/lang/String;IILjava/lang/String;Z)J", (void *) mmkv::getMMKVWithAshmemFD},
     {"encodeBool", "(JLjava/lang/String;Z)Z", (void *) mmkv::encodeBool},
     {"encodeBool_2", "(JLjava/lang/String;ZI)Z", (void *) mmkv::encodeBool_2},
@@ -1289,6 +1313,7 @@ static JNINativeMethod g_methods[] = {
     {"encodeBytes_2", "(JLjava/lang/String;[BI)Z", (void *) mmkv::encodeBytes_2},
     {"decodeBytes", "(JLjava/lang/String;)[B", (void *) mmkv::decodeBytes},
     {"containsKey", "(JLjava/lang/String;)Z", (void *) mmkv::containsKey},
+    {"getExpireTimeForKey", "(JLjava/lang/String;)J", (void *) mmkv::getExpireTimeForKey},
     {"count", "(JZ)J", (void *) mmkv::count},
     {"totalSize", "(J)J", (void *) mmkv::totalSize},
     {"actualSize", "(J)J", (void *) mmkv::actualSize},

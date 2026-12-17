@@ -53,7 +53,10 @@ void tryResetFileProtection(const string &path) {
 #ifdef MMKV_APPLE
 
 #include <copyfile.h>
+#include <filesystem>
 #include <unistd.h>
+
+namespace fs = std::filesystem;
 
 namespace mmkv {
 
@@ -88,10 +91,10 @@ bool tryAtomicRename(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
 }
 
 bool copyFile(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
-    // prepare a temp file for atomic rename, avoid data corruption of sudden crash
-    NSString *uniqueFileName = [NSString stringWithFormat:@"mmkv_%zu", (size_t) NSDate.timeIntervalSinceReferenceDate];
+    // COPYFILE_CLONE implies exclusive creation; never unlink another operation's temporary file.
+    NSString *uniqueFileName = [NSString stringWithFormat:@"mmkv_%@", NSUUID.UUID.UUIDString];
     NSString *tmpFile = [NSTemporaryDirectory() stringByAppendingPathComponent:uniqueFileName];
-    if (copyfile(srcPath.c_str(), tmpFile.UTF8String, nullptr, COPYFILE_UNLINK | COPYFILE_CLONE) != 0) {
+    if (copyfile(srcPath.c_str(), tmpFile.UTF8String, nullptr, COPYFILE_CLONE) != 0) {
         MMKVError("fail to copyfile [%s] to [%s], %s", srcPath.c_str(), tmpFile.UTF8String, strerror(errno));
         return false;
     }
@@ -103,6 +106,10 @@ bool copyFile(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
     }
 
     MMKVInfo("rename fail, try copy file content instead.");
+    std::error_code ec;
+    if (fs::is_symlink(fs::path(dstPath), ec) && !ec) {
+        deleteFile(dstPath);
+    }
     auto ret = copyFileContent(tmpFile.UTF8String, dstPath);
 
     unlink(tmpFile.UTF8String);
@@ -110,6 +117,11 @@ bool copyFile(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
 }
 
 bool copyFileContent(const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
+    std::error_code error;
+    if (fs::equivalent(fs::path(srcPath), fs::path(dstPath), error) && !error) {
+        MMKVInfo("skip copying identical file [%s] to [%s]", srcPath.c_str(), dstPath.c_str());
+        return true;
+    }
     File dstFile(dstPath, OpenFlag::WriteOnly | OpenFlag::Create | OpenFlag::Truncate);
     if (!dstFile.isFileValid()) {
         return false;
@@ -153,13 +165,13 @@ bool isDiskOfMMAPFileCorrupted(MemoryFile *file, bool &needReportReadFail) {
     auto oldPos = lseek(fd, 0, SEEK_CUR);
     lseek(fd, 0, SEEK_SET);
     auto size = read(fd, &info, sizeof(info));
-    auto err = errno;
+    auto err = (size < 0) ? errno : 0;
     lseek(fd, oldPos, SEEK_SET);
 
     if (size <= 0) {
         needReportReadFail = true;
         MMKVError("fail to read [%s] from fd [%d], errno: %d (%s)", path, fd, err, strerror(err));
-        if (err == EDEVERR || err == EILSEQ || err == EINVAL || err == ENXIO) {
+        if (size < 0 && (err == EDEVERR || err == EILSEQ || err == EINVAL || err == ENXIO)) {
             MMKVWarning("file fail to read, consider it illegal, delete now: [%s]", path);
             return true;
         }

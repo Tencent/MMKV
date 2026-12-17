@@ -184,7 +184,6 @@ void functionalTest(MMKV *mmkv, bool decodeOnly) {
     //kv.clearAll();
     mmkv->clearMemoryCache();
     MMKVLog("allKeys: %s\n", ::to_string(mmkv->allKeys()).c_str());
-    MMKVLog("isFileValid[%s]: %d\n", mmkv->mmapID().c_str(), MMKV::isFileValid(mmkv->mmapID()));
 }
 
 static napi_value TestNativeMMKV(napi_env env, napi_callback_info info)
@@ -199,6 +198,7 @@ static napi_value TestNativeMMKV(napi_env env, napi_callback_info info)
     auto ns = MMKV::nameSpace(root);
     auto kv = ns.mmkvWithID(mmapID);
     functionalTest(kv, false);
+    MMKVLog("isFileValid[%s]: %d\n", mmapID.c_str(), ns.isFileValid(mmapID));
 
     auto result = mmkv::DEFAULT_MMAP_SIZE;
 

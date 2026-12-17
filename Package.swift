@@ -4,9 +4,9 @@ import PackageDescription
 let package = Package(
     name: "MMKV",
     platforms: [
-        .iOS(.v13), // Bumped to reasonable modern minimums
+        .iOS(.v15),
         .macOS(.v10_15),
-        .watchOS(.v6),
+        .watchOS(.v9),
         .tvOS(.v13),
         .visionOS(.v1)
     ],

@@ -26,8 +26,8 @@ package com.tencent.mmkv;
  * Must be destroy manually {@link MMKV#destroyNativeBuffer}.
  */
 public final class NativeBuffer {
-    public long pointer;
-    public int size;
+    public final long pointer;
+    public final int size;
 
     public NativeBuffer(long ptr, int length) {
         pointer = ptr;

@@ -34,7 +34,8 @@ long long getFileModifyTimeInMS(const char *path);
 
 namespace mmkv {
 extern int g_android_api;
-extern std::string g_android_tmpDir;
+void setAndroidTmpDir(const std::string &tmpDir);
+std::string getAndroidTmpDir();
 
 enum FileType : bool { MMFILE_TYPE_FILE = false, MMFILE_TYPE_ASHMEM = true };
 } // namespace mmkv
@@ -191,6 +192,7 @@ extern bool isFileExist(const MMKVPath_t &nsFilePath);
 extern MMBuffer *readWholeFile(const MMKVPath_t &path);
 extern bool zeroFillFile(MMKVFileHandle_t fd, size_t startPos, size_t size);
 extern size_t getPageSize();
+// Returns an empty path if the input is empty or cannot be made absolute.
 extern MMKVPath_t absolutePath(const MMKVPath_t &path);
 #ifndef MMKV_WIN32
 extern bool getFileSize(int fd, size_t &size);

@@ -538,7 +538,7 @@ static napi_value initialize(napi_env env, napi_callback_info info) {
         rootDir.c_str(), cacheDir.c_str(), logLevel, hasCallback, wantLogRedirect);
 
     MMKV::initializeMMKV(rootDir, (MMKVLogLevel) logLevel, handler);
-    g_android_tmpDir = cacheDir;
+    setAndroidTmpDir(cacheDir);
 
     if (hasCallback || wantLogRedirect || wantContentChangeNotification) {
         MMKV::registerHandler(&g_napiHandler);
@@ -560,8 +560,8 @@ static napi_value pageSize(napi_env env, napi_callback_info info) {
 }
 
 static napi_value getDefaultMMKV(napi_env env, napi_callback_info info) {
-    size_t argc = 9;
-    napi_value args[9] = {nullptr};
+    size_t argc = 10;
+    napi_value args[10] = {nullptr};
     NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
 
     int32_t mode;
@@ -574,6 +574,7 @@ static napi_value getDefaultMMKV(napi_env env, napi_callback_info info) {
     auto enableCompareBeforeSet = NValueToBool(env, args[6], true);
     auto recover = NValueToInt32(env, args[7], -1);
     auto itemSizeLimit = NValueToUInt32(env, args[8], 0);
+    auto rotateIVOnFirstWrite = NValueToBool(env, args[9], true);
 
     auto config = MMKVConfig();
     config.mode = (MMKVMode) mode;
@@ -589,6 +590,7 @@ static napi_value getDefaultMMKV(napi_env env, napi_callback_info info) {
         config.recover = static_cast<MMKVRecoverStrategic>(recover);
     }
     config.itemSizeLimit = itemSizeLimit;
+    config.rotateIVOnFirstWrite = rotateIVOnFirstWrite;
 
     MMKV *kv = MMKV::defaultMMKV(config);
 
@@ -597,8 +599,8 @@ static napi_value getDefaultMMKV(napi_env env, napi_callback_info info) {
 
 // mmkvWithID(mmapID: string, mode: number, cryptKey?: string, rootPath?: string, expectedCapacity?: bigint): bigint
 static napi_value mmkvWithID(napi_env env, napi_callback_info info) {
-    size_t argc = 11;
-    napi_value args[11] = {nullptr};
+    size_t argc = 12;
+    napi_value args[12] = {nullptr};
     NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
 
     MMKV *kv = nullptr;
@@ -614,6 +616,7 @@ static napi_value mmkvWithID(napi_env env, napi_callback_info info) {
         auto enableCompareBeforeSet = NValueToBool(env, args[8], true);
         auto recover = NValueToInt32(env, args[9], -1);
         auto itemSizeLimit = NValueToUInt32(env, args[10], 0);
+        auto rotateIVOnFirstWrite = NValueToBool(env, args[11], true);
 
         auto config = MMKVConfig();
         config.mode = (MMKVMode) mode;
@@ -630,6 +633,7 @@ static napi_value mmkvWithID(napi_env env, napi_callback_info info) {
             config.recover = static_cast<MMKVRecoverStrategic>(recover);
         }
         config.itemSizeLimit = itemSizeLimit;
+        config.rotateIVOnFirstWrite = rotateIVOnFirstWrite;
 
         // MMKVInfo("rootPath: %p, %s, %s", rootPathPtr, rootPath.c_str(), rootPathPtr ? rootPathPtr->c_str() : "");
         kv = MMKV::mmkvWithID(mmapID, config);
@@ -639,8 +643,8 @@ static napi_value mmkvWithID(napi_env env, napi_callback_info info) {
 }
 
 static napi_value mmkvWithAshmemFD(napi_env env, napi_callback_info info) {
-    size_t argc = 10;
-    napi_value args[10] = {nullptr};
+    size_t argc = 11;
+    napi_value args[11] = {nullptr};
     NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
 
     MMKV *kv = nullptr;
@@ -655,6 +659,7 @@ static napi_value mmkvWithAshmemFD(napi_env env, napi_callback_info info) {
         auto enableCompareBeforeSet = NValueToBool(env, args[7], true);
         auto recover = NValueToInt32(env, args[8], -1);
         auto itemSizeLimit = NValueToUInt32(env, args[9], 0);
+        auto rotateIVOnFirstWrite = NValueToBool(env, args[10], true);
 
         auto config = MMKVConfig();
         config.aes256 = aes256;
@@ -668,6 +673,7 @@ static napi_value mmkvWithAshmemFD(napi_env env, napi_callback_info info) {
             config.recover = static_cast<MMKVRecoverStrategic>(recover);
         }
         config.itemSizeLimit = itemSizeLimit;
+        config.rotateIVOnFirstWrite = rotateIVOnFirstWrite;
 
         kv = MMKV::mmkvWithAshmemFD(mmapID, fd, metaFD, config);
     }
@@ -1248,6 +1254,20 @@ static napi_value encodeUInt64Array(napi_env env, napi_callback_info info) {
 
 static napi_value decodeUInt64Array(napi_env env, napi_callback_info info) {
     return decodeArray<uint64_t>(env, info);
+}
+
+static napi_value getExpireTimeForKey(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr};
+    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+
+    auto handle = NValueToUInt64(env, args[0]);
+    auto key = NValueToString(env, args[1]);
+    MMKV *kv = reinterpret_cast<MMKV *>(handle);
+    if (kv && key.length() > 0) {
+        return UInt32ToNValue(env, kv->getExpireTimeForKey(key));
+    }
+    return UInt32ToNValue(env, 0);
 }
 
 static napi_value containsKey(napi_env env, napi_callback_info info) {
@@ -1851,6 +1871,7 @@ static napi_value Init(napi_env env, napi_value exports) {
         { "decodeInt64Array", nullptr, decodeInt64Array, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "encodeUInt64Array", nullptr, encodeUInt64Array, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "decodeUInt64Array", nullptr, decodeUInt64Array, nullptr, nullptr, nullptr, napi_default, nullptr },
+        { "getExpireTimeForKey", nullptr, getExpireTimeForKey, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "containsKey", nullptr, containsKey, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "count", nullptr, count, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "allKeys", nullptr, allKeys, nullptr, nullptr, nullptr, napi_default, nullptr },

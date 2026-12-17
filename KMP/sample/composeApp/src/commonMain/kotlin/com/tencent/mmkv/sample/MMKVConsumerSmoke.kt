@@ -5,7 +5,7 @@ import com.tencent.mmkv.kmp.MMKVNameSpace
 import kotlin.random.Random
 
 fun verifyMMKVConsumer() {
-    check(MMKV.version() == "v2.4.3")
+    check(MMKV.version() == "v2.5.0")
 
     val id = "published-consumer-${Random.nextLong()}"
     val kv = MMKV.mmkvWithID(id)
@@ -19,6 +19,8 @@ fun verifyMMKVConsumer() {
     val namespaced = namespace.mmkvWithID(id)
     check(namespaced.encodeInt("smoke", 42))
     check(namespaced.decodeInt("smoke") == 42)
+    check(namespace.checkExist(id))
+    check(namespace.isFileValid(id))
     namespaced.clearAll()
     namespaced.close()
     namespace.close()

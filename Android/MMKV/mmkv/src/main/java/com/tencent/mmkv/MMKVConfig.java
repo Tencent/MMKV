@@ -45,4 +45,8 @@ public class MMKVConfig {
 
     // the size limit of a key-value pair, reject insert if pass limit
     public int itemSizeLimit = 0;
+
+    // opt-in: rotate IV via a full writeback on the first write after load for encrypted instances
+    // Note: triggers a full file rewrite on the first write after each load (write amplification on large stores).
+    public boolean rotateIVOnFirstWrite = false;
 }

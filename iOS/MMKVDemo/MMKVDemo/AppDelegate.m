@@ -128,8 +128,13 @@
     NSString *rootDir = [libraryPath stringByAppendingPathComponent:@"mmkv_namespace"];
 
     MMKVNameSpace *ns = [MMKV nameSpace:rootDir];
-    MMKV *kv = [ns mmkvWithID:@"test_namespace"];
+    NSString *mmapID = @"test_namespace";
+    MMKV *kv = [ns mmkvWithID:mmapID];
     [ViewController testMMKV:kv decodeOnly:NO];
+    BOOL exists = [ns checkExist:mmapID];
+    BOOL valid = [ns isFileValid:mmapID];
+    NSLog(@"%@ checkExist: %d, isFileValid: %d", mmapID, exists, valid);
+    NSAssert(exists && valid, @"Invalid namespace storage for %@", mmapID);
 }
 
 @end

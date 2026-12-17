@@ -1,4 +1,11 @@
 # MMKV Platform Linux Change Log
+## v2.5.0 / 2026-12-16
+* Added `getExpireTimeForKey(key)` to check when a key expires.
+* Added `rotateIVOnFirstWrite` for encrypted stores. Enabling it rewrites the store with a fresh initialization vector on the first write after each load.
+* `allNonExpiredKeys` and `countNonExpiredKeys` now consistently exclude expired keys.
+* Encoding a value in a read-only store now returns `false` and leaves the existing value intact.
+* `MMKV.isFileValid(id)` now returns `false` when the default root is unset, fixing a crash.
+
 ## v2.4.3 / 2026-10-16
 * Keep up with native lib v2.4.3.
 * Complete short and interrupted file copies, including Linux `sendfile()` transfers.

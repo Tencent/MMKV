@@ -371,6 +371,7 @@ static BOOL g_hasCalledInitializeMMKV = NO;
         }
 
         cppConfig.itemSizeLimit = config.itemSizeLimit;
+        cppConfig.rotateIVOnFirstWrite = (config.rotateIVOnFirstWrite == YES);
 
         m_mmkv = mmkv::MMKV::mmkvWithID(mmapID.UTF8String, cppConfig);
         if (!m_mmkv) {
@@ -824,6 +825,10 @@ static BOOL g_hasCalledInitializeMMKV = NO;
 
 - (BOOL)disableAutoKeyExpire {
     return m_mmkv->disableAutoKeyExpire();
+}
+
+- (uint32_t)getExpireTimeForKey:(NSString *)key {
+    return m_mmkv->getExpireTimeForKey(key);
 }
 
 - (BOOL)enableCompareBeforeSet {

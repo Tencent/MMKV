@@ -6,14 +6,14 @@ let mmkvDependency: Package.Dependency
 if let localPath = Context.environment["MMKV_LOCAL_PACKAGE_PATH"], !localPath.isEmpty {
     mmkvDependency = .package(name: "MMKV", path: localPath)
 } else {
-    mmkvDependency = .package(url: "https://github.com/Tencent/MMKV.git", from: "2.4.3")
+    mmkvDependency = .package(url: "https://github.com/Tencent/MMKV.git", from: "2.5.0")
     // mmkvDependency = .package(url: "https://github.com/Tencent/MMKV.git", branch: "dev")
 }
 
 let package = Package(
     name: "mmkv_ios",
     platforms: [
-        .iOS("13.0"),
+        .iOS("15.0"),
         .macOS("10.15")
     ],
     products: [

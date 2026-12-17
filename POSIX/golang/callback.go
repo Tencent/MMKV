@@ -18,6 +18,9 @@
  * limitations under the License.
  */
 
+//go:build amd64 || arm64 || ppc64 || ppc64le || mips64 || mips64le || s390x || riscv64 || loong64
+// +build amd64 arm64 ppc64 ppc64le mips64 mips64le s390x riscv64 loong64
+
 // MMKV is a cross-platform key-value storage framework developed by WeChat.
 package mmkv
 

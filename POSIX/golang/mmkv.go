@@ -18,7 +18,11 @@
  * limitations under the License.
  */
 
+//go:build amd64 || arm64 || ppc64 || ppc64le || mips64 || mips64le || s390x || riscv64 || loong64
+// +build amd64 arm64 ppc64 ppc64le mips64 mips64le s390x riscv64 loong64
+
 // MMKV is a cross-platform key-value storage framework developed by WeChat.
+// MMKV for Go requires a 64-bit architecture (32-bit is not supported since v2.0.0).
 package mmkv
 
 // #cgo CXXFLAGS: -D CGO -D FORCE_POSIX -I ${SRCDIR}/../../Core -std=c++17
@@ -134,9 +138,16 @@ type Config struct {
 	ItemSizeLimit          uint32
 }
 
+// EncryptionConfig configures AES-CFB encryption for an MMKV instance.
+//
+// Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+// not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
 type EncryptionConfig struct {
-	Key    []byte
-	AES256 bool
+	Key                  []byte
+	AES256               bool
+	// RotateIVOnFirstWrite opts in to rotating the IV via a full file rewrite on the first write after load
+	// (causes startup write amplification on large stores).
+	RotateIVOnFirstWrite bool
 }
 
 type ExpirationConfig struct {
@@ -162,6 +173,7 @@ func configToC(cfg *Config) C.MMKVCreationConfig_t {
 			cCfg.cryptKey = C.GoStringWrapNil()
 		}
 		cCfg.aes256 = C.bool(cfg.Encryption.AES256)
+		cCfg.rotateIVOnFirstWrite = C.bool(cfg.Encryption.RotateIVOnFirstWrite)
 	} else {
 		cCfg.cryptKey = C.GoStringWrapNil()
 	}
@@ -287,9 +299,12 @@ type MMKV interface {
 	Close()
 
 	/* ReKey Change encryption key for the MMKV instance.
-	 * The cryptKey is 16 bytes limited.
+	 * The cryptKey is 16 bytes limited (or 32 bytes when aes256 is true).
 	 * You can transfer a plain-text MMKV into encrypted by setting an non-null, non-empty cryptKey.
 	 * Or vice versa by passing cryptKey with null. See also checkReSetCryptKey().
+	 *
+	 * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+	 * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
 	 */
 	ReKey(newKey string, aes256 bool) bool
 
@@ -304,6 +319,11 @@ type MMKV interface {
 	EnableAutoKeyExpire(expireDurationInSecond uint32) bool
 
 	DisableAutoKeyExpire() bool
+
+	// GetExpireTimeForKey returns the absolute expiration time in Unix seconds.
+	// It returns 0 if expiration is disabled, the key is missing, or it never expires.
+	// An expired entry returns its timestamp until removed; this call does not remove it.
+	GetExpireTimeForKey(key string) uint32
 
 	EnableCompareBeforeSet() bool
 	DisableCompareBeforeSet() bool
@@ -676,6 +696,9 @@ func (kv ctorMMKV) RemoveKey(key string) {
 }
 
 func (kv ctorMMKV) RemoveKeys(keys []string) {
+	if len(keys) == 0 {
+		return
+	}
 	keyArray := (*C.struct_GoStringWrap)(unsafe.Pointer(&keys[0]))
 	C.removeValuesForKeys(unsafe.Pointer(kv), keyArray, C.uint64_t(len(keys)))
 }
@@ -796,6 +819,10 @@ func (kv ctorMMKV) EnableAutoKeyExpire(expireDurationInSecond uint32) bool {
 func (kv ctorMMKV) DisableAutoKeyExpire() bool {
 	ret := C.disableAutoExpire(unsafe.Pointer(kv))
 	return bool(ret)
+}
+
+func (kv ctorMMKV) GetExpireTimeForKey(key string) uint32 {
+	return uint32(C.getExpireTimeForKey(unsafe.Pointer(kv), C.wrapGoString(key)))
 }
 
 func (kv ctorMMKV) EnableCompareBeforeSet() bool {

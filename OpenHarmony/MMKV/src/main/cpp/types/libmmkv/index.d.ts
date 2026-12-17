@@ -3,10 +3,10 @@ export const version: () => string;
 export const pageSize: () => number;
 export const getDefaultMMKV: (mode: number, cryptKey?: string, aes256?: boolean, expectedCapacity?: bigint,
   enableKeyExpire?: number, expiredInSeconds?: number, enableCompareBeforeSet?: boolean, recover?: number,
-  itemSizeLimit?: number) => bigint;
+  itemSizeLimit?: number, rotateIVOnFirstWrite?: boolean) => bigint;
 export const mmkvWithID: (mmapID: string, mode: number, cryptKey?: string, rootPath?: string, expectedCapacity?: bigint,
   aes256?: boolean, enableKeyExpire?: number, expiredInSeconds?: number, enableCompareBeforeSet?: boolean,
-  recover?: number, itemSizeLimit?: number) => bigint;
+  recover?: number, itemSizeLimit?: number, rotateIVOnFirstWrite?: boolean) => bigint;
 export const mmapID: (handle: bigint) => string;
 export const encodeBool: (handle: bigint, key: string, value: boolean, expiration?: number) => boolean;
 export const decodeBool: (handle: bigint, key: string, defaultValue?: boolean) => boolean;
@@ -40,6 +40,7 @@ export const encodeInt64Array: (handle: bigint, key: string, value: ArrayBuffer,
 export const decodeInt64Array: (handle: bigint, key: string, defaultValue?: ArrayBuffer) => ArrayBuffer;
 export const encodeUInt64Array: (handle: bigint, key: string, value: ArrayBuffer, offset: number, length: number, expiration?: number) => boolean;
 export const decodeUInt64Array: (handle: bigint, key: string, defaultValue?: ArrayBuffer) => ArrayBuffer;
+export const getExpireTimeForKey: (handle: bigint, key: string) => number;
 export const containsKey: (handle: bigint, key: string) => boolean;
 export const count: (handle: bigint, filterExpire: boolean) => bigint;
 export const allKeys: (handle: bigint, filterExpire: boolean) => string[];
@@ -71,7 +72,7 @@ export const enableCompareBeforeSet: (handle: bigint) => void;
 export const disableCompareBeforeSet: (handle: bigint) => void;
 export const mmkvWithAshmemFD: (mmapID: string, fd: number, metaFD: number, cryptKey?: string, aes256?: boolean,
   enableKeyExpire?: number, expiredInSeconds?: number, enableCompareBeforeSet?: boolean, recover?: number,
-  itemSizeLimit?: number) => bigint;
+  itemSizeLimit?: number, rotateIVOnFirstWrite?: boolean) => bigint;
 export const ashmemFD: (handle: bigint) => number;
 export const ashmemMetaFD: (handle: bigint) => number;
 export const createNativeBuffer: (size: number) => bigint;

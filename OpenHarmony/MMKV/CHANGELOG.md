@@ -1,4 +1,14 @@
 # MMKV for HarmonyOS NEXT Change Log
+## v2.5.0 / 2026-12-16
+* `NativeBuffer.pointer` and `NativeBuffer.size` are now read-only.
+* Enable `rotateIVOnFirstWrite` to reduce the risk of reusing an initialization vector (IV) after restoring an encrypted snapshot. This option is off by default. It rewrites the entire store with a fresh IV on the first write after each load.
+* AES-CFB encryption protects confidentiality. IV rotation does not prevent file tampering or rollback.
+* Backups and restores now skip copies when both paths refer to the same file, preventing data loss.
+* Added `getExpireTimeForKey(key)` to read the stored expiration time in Unix seconds. The query leaves expired entries in place.
+* Fixed a crash when ArkTS and Flutter code initialize MMKV at the same time.
+* `allKeys(true)` and `count(true)` now consistently exclude expired keys.
+* Writes to read-only stores now return `false`.
+
 ## v2.4.3 / 2026-10-16
 * Keep up with MMKV Core v2.4.3 encryption, expiration, import, and file-recovery fixes.
 * Validate ArrayBuffer slice ranges, backing-buffer bounds, and typed-array alignment before accessing memory.

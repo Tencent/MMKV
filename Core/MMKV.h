@@ -74,6 +74,8 @@ struct MMKVConfig {
 
 #ifndef MMKV_DISABLE_CRYPT
     bool aes256 = false; // using AES-256 key length
+    // Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+    // not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
     const std::string *cryptKey = nullptr;
 #endif
 
@@ -88,6 +90,10 @@ struct MMKVConfig {
 
     std::optional<MMKVRecoverStrategic> recover = std::nullopt; // if not set, use the old style callback
     uint32_t itemSizeLimit = 0; // the size limit of a key-value pair, reject insert if pass limit
+
+    // opt-in: rotate IV via a full writeback on the first write after loadFromFile() for encrypted instances
+    // Note: each process load's first write triggers a full file rewrite (write amplification on large stores).
+    bool rotateIVOnFirstWrite = false;
 };
 
 #define MMKV_OUT
@@ -150,6 +156,8 @@ class MMKV_EXPORT MMKV {
 
     bool m_needLoadFromFile;
     bool m_hasFullWriteback;
+    bool m_rotateIVOnFirstWrite = false;
+    bool m_needRotateIVOnFirstWrite = false;
 
     uint32_t m_crcDigest;
     mmkv::MemoryFile *m_metaFile;
@@ -285,7 +293,6 @@ class MMKV_EXPORT MMKV {
 
     static uint32_t getCurrentTimeInSecond();
     static uint32_t safeExpirationPlusCurrentTime(uint32_t expireDuration);
-    uint32_t getExpireTimeForKey(MMKVKey_t key);
     mmkv::MMBuffer getDataWithoutMTimeForKey(MMKVKey_t key);
     size_t filterExpiredKeys();
 
@@ -299,8 +306,11 @@ class MMKV_EXPORT MMKV {
 
     bool checkSizeLimit(size_t size, const mmkv::MMBuffer &keyData, uint32_t originKeyLength);
 
+    void syncOutputAfterTruncateFailure();
+
 public:
-    // call this before getting any MMKV instance
+    // Set the default root before using APIs that omit the root path.
+    // A named namespace can be used independently of the default root.
     static void initializeMMKV(const MMKVPath_t &rootDir, MMKVLogLevel logLevel = MMKVLogInfo, mmkv::MMKVHandler *handler = nullptr);
 
     // a generic purpose instance
@@ -313,7 +323,9 @@ public:
 
     // mmapID: any unique ID (com.tencent.xin.pay, etc.)
     // if you want a per-user mmkv, you could merge user-id within mmapID
-    // cryptKey: 16 bytes at most
+    // cryptKey: 16 bytes at most (32 bytes at most when aes256 is true)
+    // Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+    // not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
     static MMKV *mmkvWithID(const std::string &mmapID,
                             MMKVMode mode = MMKV_SINGLE_PROCESS,
                             const std::string *cryptKey = nullptr,
@@ -339,7 +351,8 @@ public:
     // get a namespace with custom root dir
     static mmkv::NameSpace nameSpace(const MMKVPath_t &rootDir);
 
-    // identical with the original MMKV with the global root dir
+    // Before initializeMMKV(), this returns an unavailable namespace with an empty root.
+    // Request the default namespace again after initialization.
     static mmkv::NameSpace defaultNameSpace();
 
     // you can call this on application termination, it's totally fine if you don't call
@@ -366,6 +379,8 @@ public:
 
     // transform plain text into encrypted text, or vice versa with empty cryptKey
     // you can change existing crypt key with different cryptKey
+    // Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+    // not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
     bool reKey(const std::string &cryptKey, bool aes256 = false);
 
     // just reset cryptKey (will not encrypt or decrypt anything)
@@ -561,6 +576,10 @@ public:
 
     bool disableAutoKeyExpire();
 
+    // Returns the stored expiration time in Unix seconds, or 0 for a missing/non-expiring key or disabled expiration.
+    // Expired entries retain their timestamp until removed; this query does not filter them.
+    uint32_t getExpireTimeForKey(MMKVKey_t key);
+
     // compare value for key before set, to reduce the possibility of file expanding
     bool enableCompareBeforeSet();
     bool disableCompareBeforeSet();
@@ -640,6 +659,8 @@ public:
 
     static const MMKVPath_t &getRootDir();
 
+    // Backup and restore require initializeMMKV() or a named namespace.
+    // Before the default root is set, supply an explicit root or use the namespace methods.
     // backup one MMKV instance from srcDir to dstDir
     // if srcDir is null, then backup from the root dir of MMKV
     static bool backupOneToDirectory(const std::string &mmapID, const MMKVPath_t &dstDir, const MMKVPath_t *srcDir = nullptr);
@@ -669,7 +690,7 @@ public:
     // pass MMKVLogNone to disable all logging
     static void setLogLevel(MMKVLogLevel level);
 
-    // detect if the MMKV file is valid or not
+    // An omitted path selects the default root. Returns false if no root is available.
     // Note: Don't use this to check the existence of the instance, the return value is undefined if the file was never created.
     static bool isFileValid(const std::string &mmapID, const MMKVPath_t *relatePath = nullptr);
 

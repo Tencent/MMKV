@@ -22,6 +22,9 @@ package com.tencent.mmkv.kmp
 
 /**
  * The all-in-one configuration for creating an MMKV instance.
+ *
+ * Note: Encryption (AES-CFB) only protects against unauthorized data reading (confidentiality),
+ * not against intentional tampering, corruption, or rollback by someone with write access to the storage files.
  */
 data class MMKVConfig(
     val mode: Int = MMKVMode.SINGLE_PROCESS,
@@ -34,4 +37,7 @@ data class MMKVConfig(
     val enableCompareBeforeSet: Boolean = false,
     val recover: MMKVRecoverStrategic? = null,
     val itemSizeLimit: UInt = 0u,
+    // opt-in: rotate IV via a full writeback on the first write after load for encrypted instances
+    // Note: triggers a full file rewrite on the first write after each load (write amplification on large stores).
+    val rotateIVOnFirstWrite: Boolean = false,
 )

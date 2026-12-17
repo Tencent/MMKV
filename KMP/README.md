@@ -11,7 +11,7 @@ Add the MMKV KMP package to your shared module:
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("com.tencent:mmkv-kmp:2.4.3")
+            implementation("com.tencent:mmkv-kmp:2.5.0")
         }
     }
 }
@@ -23,31 +23,30 @@ Android consumers should have AndroidX enabled in `gradle.properties`:
 android.useAndroidX=true
 ```
 
-Supported targets in v2.4.3:
+Supported targets in v2.5.0:
 
 * Android
 * `iosArm64`
 * `iosSimulatorArm64`
 * `iosX64`
 
-The iOS deployment target is 13.0. Apple Silicon simulator runtimes start at
-iOS 14.
+The minimum iOS deployment target is 15.0.
 
 ## Published artifacts
 
 For this experimental release, consumers should depend only on the root artifact:
 
 ```text
-com.tencent:mmkv-kmp:2.4.3
+com.tencent:mmkv-kmp:2.5.0
 ```
 
 Gradle uses Kotlin Multiplatform metadata to select the target artifact:
 
 ```text
-com.tencent:mmkv-kmp-android:2.4.3
-com.tencent:mmkv-kmp-iosarm64:2.4.3
-com.tencent:mmkv-kmp-iossimulatorarm64:2.4.3
-com.tencent:mmkv-kmp-iosx64:2.4.3
+com.tencent:mmkv-kmp-android:2.5.0
+com.tencent:mmkv-kmp-iosarm64:2.5.0
+com.tencent:mmkv-kmp-iossimulatorarm64:2.5.0
+com.tencent:mmkv-kmp-iosx64:2.5.0
 ```
 
 Do not add the target-specific artifacts directly.
@@ -139,7 +138,7 @@ by the same native instance become invalid immediately. The caller must ensure
 that no operation is running and no reference is used afterward. Discard every
 reference before reopening the same ID.
 
-Android delegates to the native `com.tencent:mmkv:2.4.3` AAR. iOS embeds MMKV
+Android delegates to the native `com.tencent:mmkv:2.5.0` AAR. iOS embeds MMKV
 Core through the C bridge in the published native KLIBs, so consumers do not
 need CocoaPods, Swift Package Manager, or a source build.
 
@@ -181,7 +180,7 @@ cd KMP
 ```
 
 `MMKV_USE_MAVEN_LOCAL=true` is needed when the matching
-`com.tencent:mmkv:2.4.3` Android artifact has been published only to Maven
+`com.tencent:mmkv:2.5.0` Android artifact has been published only to Maven
 Local.
 
 To prepare the iOS sample, install CocoaPods and run the following from `KMP`:

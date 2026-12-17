@@ -304,6 +304,8 @@ actual class MMKV internal constructor(handle: COpaquePointer) {
 
     actual fun containsKey(key: String): Boolean = mmkv_contains_key(handle, key.requireValidMMKVKey())
 
+    actual fun getExpireTimeForKey(key: String): UInt = mmkv_get_expire_time_for_key(handle, key.requireValidMMKVKey())
+
     actual fun countNonExpiredKeys(): Long = mmkv_count(handle, true).toLong()
 
     actual fun allNonExpiredKeys(): List<String> {
@@ -434,6 +436,7 @@ private fun buildDefaultNativeConfig(): CValue<MMKVConfig_t> = cValue {
     enableCompareBeforeSet = false
     recover = -1  // leave default
     itemSizeLimit = 0u
+    rotateIVOnFirstWrite = false
 }
 
 /**
@@ -461,6 +464,7 @@ internal inline fun <R> withNativeConfig(config: MMKVConfig, block: (CValue<MMKV
         MMKVRecoverStrategic.OnErrorRecover -> 1
     }
     cfg.itemSizeLimit = config.itemSizeLimit
+    cfg.rotateIVOnFirstWrite = config.rotateIVOnFirstWrite
     block(cfg.readValue())
 }
 

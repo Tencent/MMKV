@@ -37,6 +37,7 @@
 #include "aes/openssl/openssl_md5.h"
 #include "crc32/Checksum.h"
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -64,7 +65,12 @@ unordered_map<string, MMKV *> *g_instanceDic;
 ThreadLock *g_instanceLock;
 MMKVPath_t g_rootDir;
 MMKVPath_t g_realRootDir;
+static const MMKVPath_t g_emptyRootDir;
+// Named namespaces can initialize Core before either default root string is published.
+enum class InitState { Uninitialized, Minimal, DefaultRootReady };
+static atomic<InitState> g_initState{InitState::Uninitialized};
 static ThreadLock *g_namespaceLock;
+static ThreadLock *g_initializeLock;
 static unordered_map<MMKVPath_t, MMKVPath_t> g_realRootMap;
 size_t mmkv::DEFAULT_MMAP_SIZE;
 
@@ -117,6 +123,7 @@ MMKV::MMKV(const string &mmapID, const MMKVConfig &config)
 
     m_recoverStrategic = config.recover;
     m_itemSizeLimit = config.itemSizeLimit;
+    m_rotateIVOnFirstWrite = config.rotateIVOnFirstWrite;
 
     if (config.enableKeyExpire.has_value()) {
         configAutoExipreIfNeeded(config);
@@ -177,9 +184,10 @@ static void initialize() {
     g_instanceDic = new unordered_map<string, MMKV *>;
     g_instanceLock = new ThreadLock();
     g_instanceLock->initialize();
+    g_initializeLock = new ThreadLock();
+    g_initializeLock->initialize();
 
     mmkv::DEFAULT_MMAP_SIZE = mmkv::getPageSize();
-    MMKVInfo("version %s, page size %d, arch %s", MMKV_VERSION, DEFAULT_MMAP_SIZE, MMKV_ABI);
 
     // get CPU status of ARMv8 extensions (CRC32, AES)
 #if defined(__aarch64__) && defined(__linux__) && !defined (MMKV_OHOS)
@@ -190,17 +198,11 @@ static void initialize() {
         openssl::AES_set_decrypt_key = openssl_aes_arm_set_decrypt_key;
         openssl::AES_encrypt = openssl_aes_arm_encrypt;
         openssl::AES_decrypt = openssl_aes_arm_decrypt;
-        MMKVInfo("armv8 AES instructions is supported");
-    } else {
-        MMKVInfo("armv8 AES instructions is not supported");
     }
 #    endif // MMKV_DISABLE_CRYPT
 #    ifdef MMKV_USE_ARMV8_CRC32
     if (hwcaps & HWCAP_CRC32) {
         CRC32 = mmkv::armv8_crc32;
-        MMKVInfo("armv8 CRC32 instructions is supported");
-    } else {
-        MMKVInfo("armv8 CRC32 instructions is not supported");
     }
 #    endif // MMKV_USE_ARMV8_CRC32
 #endif     // __aarch64__ && defined(__linux__) && !defined (MMKV_OHOS)
@@ -209,6 +211,7 @@ static void initialize() {
     // AESCrypt::testAESCrypt();
     // KeyValueHolderCrypt::testAESToMMBuffer();
 #endif
+    g_initState.store(InitState::Minimal, memory_order_release);
 }
 
 static void ensureMinimalInitialize() {
@@ -217,10 +220,46 @@ static void ensureMinimalInitialize() {
 }
 
 void MMKV::initializeMMKV(const MMKVPath_t &rootDir, MMKVLogLevel logLevel, mmkv::MMKVHandler *handler) {
-    g_currentLogLevel = logLevel;
-    g_handler = handler;
-
+    if (rootDir.empty()) {
+        MMKVWarning("Cannot initialize MMKV with an empty root directory.");
+        return;
+    }
     ensureMinimalInitialize();
+    bool needsRootDir;
+    {
+        SCOPED_LOCK(g_initializeLock);
+        g_currentLogLevel = logLevel;
+        g_handler = handler;
+        needsRootDir = g_rootDir.empty();
+    }
+    if (needsRootDir) {
+        // resolving & creating the dir may log, which calls into the user's handler, keep it out of the lock
+        // avoid operating g_realRootMap directly
+        auto realRootDir = nameSpace(rootDir).getRootDir();
+        if (realRootDir.empty()) {
+            return;
+        }
+        mkPath(realRootDir);
+
+        SCOPED_LOCK(g_initializeLock);
+        if (g_rootDir.empty()) {
+            g_rootDir = rootDir;
+            g_realRootDir = realRootDir;
+            g_initState.store(InitState::DefaultRootReady, memory_order_release);
+        }
+    }
+
+    // User log handlers may request a namespace, so log only after initialization completes.
+    MMKVInfo("version %s, page size %d, arch %s", MMKV_VERSION, DEFAULT_MMAP_SIZE, MMKV_ABI);
+#if defined(__aarch64__) && defined(__linux__) && !defined(MMKV_OHOS)
+    auto hwcaps = getauxval(AT_HWCAP);
+#    ifndef MMKV_DISABLE_CRYPT
+    MMKVInfo("armv8 AES instructions is %ssupported", (hwcaps & HWCAP_AES) ? "" : "not ");
+#    endif
+#    ifdef MMKV_USE_ARMV8_CRC32
+    MMKVInfo("armv8 CRC32 instructions is %ssupported", (hwcaps & HWCAP_CRC32) ? "" : "not ");
+#    endif
+#endif
 
 #ifdef MMKV_APPLE
     // crc32 instruction requires A10 chip, aka iPhone 7 or iPad 6th generation
@@ -229,19 +268,47 @@ void MMKV::initializeMMKV(const MMKVPath_t &rootDir, MMKVLogLevel logLevel, mmkv
     MMKVInfo("Apple Device: %d, version: %d", device, version);
 #endif
 
-    if (g_rootDir.empty()) {
-        g_rootDir = rootDir;
-        // avoid operating g_realRootMap directly
-        g_realRootDir = nameSpace(rootDir).getRootDir();
-        mkPath(g_realRootDir);
-    }
     const auto &rootDirStr = MMKVPath_t2String(g_realRootDir);
     MMKVInfo("root dir: %s", rootDirStr.c_str());
 }
 
+#ifdef MMKV_ANDROID
+static std::string g_android_tmpDir;
+
+void mmkv::setAndroidTmpDir(const std::string &tmpDir) {
+    if (tmpDir.empty()) {
+        return;
+    }
+    ensureMinimalInitialize();
+    SCOPED_LOCK(g_initializeLock);
+    if (g_android_tmpDir.empty()) {
+        g_android_tmpDir = tmpDir;
+    }
+}
+
+std::string mmkv::getAndroidTmpDir() {
+    ensureMinimalInitialize();
+    SCOPED_LOCK(g_initializeLock);
+    return g_android_tmpDir.empty() ? "/data/local/tmp/" : g_android_tmpDir;
+}
+#endif
+
 const MMKVPath_t &MMKV::getRootDir() {
-    // for backword consistency we can't return g_realRootDir
-    return g_rootDir;
+    // Keep the caller's original spelling for backwards compatibility.
+    return g_initState.load(memory_order_acquire) == InitState::DefaultRootReady ? g_rootDir : g_emptyRootDir;
+}
+
+const MMKVPath_t *resolveStorageRoot(const MMKVPath_t *rootPath) {
+    const auto state = g_initState.load(memory_order_acquire);
+    if (!rootPath || rootPath == &g_realRootDir) {
+        return state == InitState::DefaultRootReady ? &g_realRootDir : nullptr;
+    }
+    // Static file operations must not bootstrap Core just because a path was supplied.
+    if (state == InitState::Uninitialized) {
+        return nullptr;
+    }
+    const auto &root = MMKV::nameSpace(*rootPath).getRootDir();
+    return root.empty() ? nullptr : &root;
 }
 
 #ifndef MMKV_ANDROID
@@ -259,13 +326,17 @@ MMKV *MMKV::getMMKVWithID(const std::string &mmapID, const MMKVConfig &config) {
         return kv;
     }
 
+    auto theRootDir = rootPath ? rootPath : &g_realRootDir;
+    if (hasCrcSuffixCollision(mmapID, *theRootDir)) {
+        return nullptr;
+    }
+
     if (rootPath && (rootPath != &g_realRootDir) && !(config.mode & MMKV_READ_ONLY)) {
         MMKVPath_t specialPath = (*rootPath) + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
         if (!isFileExist(specialPath)) {
             mkPath(specialPath);
         }
     }
-    auto theRootDir = rootPath ? rootPath : &g_realRootDir;
     const auto &theRoot = MMKVPath_t2String(*theRootDir);
     MMKVInfo("prepare to load %s (id %s) from rootPath %s", mmapID.c_str(), mmapKey.c_str(), theRoot.c_str());
 
@@ -290,13 +361,14 @@ MMKV *MMKV::mmkvWithID(const string &mmapID, MMKVMode mode, const string *cryptK
 }
 
 MMKV *MMKV::mmkvWithID(const std::string &mmapID, const MMKVConfig &config) {
-    if (mmapID.empty() || !g_instanceLock) {
+    if (mmapID.empty()) {
         return nullptr;
     }
-    auto ns = config.rootPath ? nameSpace(*config.rootPath) : defaultNameSpace();
-
     auto newConfig = config;
-    newConfig.rootPath = &ns.m_rootDir;
+    newConfig.rootPath = resolveStorageRoot(config.rootPath);
+    if (!newConfig.rootPath) {
+        return nullptr;
+    }
     return getMMKVWithID(mmapID, newConfig);
 }
 
@@ -347,6 +419,7 @@ void MMKV::clearMemoryCache(bool keepSpace) {
     MMKVInfo("clearMemoryCache [%s]", m_mmapID.c_str());
     m_needLoadFromFile = true;
     m_hasFullWriteback = false;
+    m_needRotateIVOnFirstWrite = false;
 
     clearDictionary(m_dic);
 #ifndef MMKV_DISABLE_CRYPT
@@ -1290,6 +1363,14 @@ bool MMKV::try_lock_thread() {
 }
 #endif
 
+static MMKVPath_t absoluteDirectoryPath(const MMKVPath_t &dir) {
+    auto path = absolutePath(dir);
+    if (path.ends_with(MMKV_PATH_SLASH) && fs::path(path).has_relative_path()) {
+        path.pop_back();
+    }
+    return path;
+}
+
 // backup
 
 static bool sameDirectory(const MMKVPath_t &left, const MMKVPath_t &right) {
@@ -1331,6 +1412,10 @@ bool MMKV::backupOneToDirectory(const string &mmapKey, const MMKVPath_t &dstPath
     if (!g_instanceLock) {
         return false;
     }
+    if (sameDirectory(srcPath, dstPath)) {
+        MMKVInfo("skip backing up identical file [%s]", MMKVPath_t2String(srcPath).c_str());
+        return true;
+    }
     // we have to lock the creation of MMKV instance, regardless of in cache or not
     SCOPED_LOCK(g_instanceLock);
     MMKV *kv = nullptr;
@@ -1350,6 +1435,10 @@ bool MMKV::backupOneToDirectory(const string &mmapKey, const MMKVPath_t &dstPath
     }
     // get one in cache, do it the easy way
     if (kv) {
+        if (sameDirectory(kv->m_path, dstPath)) {
+            MMKVInfo("skip backing up identical cached file [%s]", MMKVPath_t2String(kv->m_path).c_str());
+            return true;
+        }
         const auto &srcUTF8Path = MMKVPath_t2String(srcPath);
         const auto &dstUTF8Path = MMKVPath_t2String(dstPath);
         MMKVInfo("backup one cached mmkv[%s] from [%s] to [%s]", mmapKey.c_str(), srcUTF8Path.c_str(),
@@ -1373,15 +1462,24 @@ bool MMKV::backupOneToDirectory(const string &mmapKey, const MMKVPath_t &dstPath
 }
 
 bool MMKV::backupOneToDirectory(const string &mmapID, const MMKVPath_t &dstDir, const MMKVPath_t *srcDir) {
-    auto rootPath = srcDir ? srcDir : &g_realRootDir;
+    auto rootPath = resolveStorageRoot(srcDir);
+    if (!rootPath || dstDir.empty()) {
+        return false;
+    }
     if (sameDirectory(*rootPath, dstDir)) {
         return true;
     }
-    mkPath(dstDir);
-    auto dstPath = mappedKVPathWithID(mmapID, &dstDir);
-    auto ns = nameSpace(*rootPath);
-    rootPath = &ns.getRootDir();
-    string  mmapKey = mmapedKVKey(mmapID, rootPath, true);
+    auto realDstDir = absoluteDirectoryPath(dstDir);
+    if (realDstDir.empty()) {
+        return false;
+    }
+    mkPath(realDstDir);
+#ifdef MMKV_ANDROID
+    auto dstPath = mappedKVPathWithID(mmapID, &realDstDir, MMKV_MULTI_PROCESS, true);
+#else
+    auto dstPath = mappedKVPathWithID(mmapID, &realDstDir, true);
+#endif
+    auto mmapKey = mmapedKVKey(mmapID, rootPath, true);
 #ifdef MMKV_ANDROID
     string srcPath;
     switch (tryMigrateLegacyMMKVFile(mmapID, rootPath, true)) {
@@ -1439,15 +1537,18 @@ size_t MMKV::backupAllToDirectory(const MMKVPath_t &dstDir, const MMKVPath_t &sr
 }
 
 size_t MMKV::backupAllToDirectory(const MMKVPath_t &dstDir, const MMKVPath_t *srcDir) {
-    auto rootPath = srcDir ? srcDir : &g_realRootDir;
+    auto rootPath = resolveStorageRoot(srcDir);
+    if (!rootPath || dstDir.empty()) {
+        return 0;
+    }
     if (sameDirectory(*rootPath, dstDir)) {
         return true;
     }
     auto count = backupAllToDirectory(dstDir, *rootPath, false);
 
     auto specialSrcDir = *rootPath + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
-    if (isFileExist(specialSrcDir)) {
-        auto specialDstDir = dstDir + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
+    auto specialDstDir = dstDir + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
+    if (isFileExist(specialSrcDir) && !sameDirectory(specialSrcDir, specialDstDir)) {
         count += backupAllToDirectory(specialDstDir, specialSrcDir, true);
     }
     return count;
@@ -1495,6 +1596,10 @@ bool MMKV::restoreOneFromDirectory(const string &mmapKey, const MMKVPath_t &srcP
     if (!g_instanceLock || !isValidRestoreSource(srcPath)) {
         return false;
     }
+    if (sameDirectory(srcPath, dstPath)) {
+        MMKVInfo("skip restoring identical file [%s]", MMKVPath_t2String(srcPath).c_str());
+        return true;
+    }
     // we have to lock the creation of MMKV instance, regardless of in cache or not
     SCOPED_LOCK(g_instanceLock);
     MMKV *kv = nullptr;
@@ -1514,6 +1619,10 @@ bool MMKV::restoreOneFromDirectory(const string &mmapKey, const MMKVPath_t &srcP
     }
     // get one in cache, do it the easy way
     if (kv) {
+        if (sameDirectory(srcPath, kv->m_path)) {
+            MMKVInfo("skip restoring identical cached file [%s]", MMKVPath_t2String(srcPath).c_str());
+            return true;
+        }
         const auto &srcUTF8Path = MMKVPath_t2String(srcPath);
         const auto &dstUTF8Path = MMKVPath_t2String(dstPath);
         MMKVInfo("restore one cached mmkv[%s] from [%s] to [%s]", mmapKey.c_str(), srcUTF8Path.c_str(),
@@ -1561,13 +1670,14 @@ bool MMKV::restoreOneFromDirectory(const string &mmapKey, const MMKVPath_t &srcP
 }
 
 bool MMKV::restoreOneFromDirectory(const string &mmapID, const MMKVPath_t &srcDir, const MMKVPath_t *dstDir) {
-    auto rootPath = dstDir ? dstDir : &g_realRootDir;
+    auto rootPath = resolveStorageRoot(dstDir);
+    if (!rootPath || srcDir.empty()) {
+        return false;
+    }
     if (sameDirectory(*rootPath, srcDir)) {
         return true;
     }
     mkPath(*rootPath);
-    auto ns = nameSpace(*rootPath);
-    rootPath = &ns.getRootDir();
     auto mmapKey = mmapedKVKey(mmapID, rootPath, true);
 #ifdef MMKV_ANDROID
     auto srcPath = mappedKVPathWithID(mmapID, &srcDir, MMKV_MULTI_PROCESS, true);
@@ -1614,15 +1724,18 @@ size_t MMKV::restoreAllFromDirectory(const MMKVPath_t &srcDir, const MMKVPath_t 
 }
 
 size_t MMKV::restoreAllFromDirectory(const MMKVPath_t &srcDir, const MMKVPath_t *dstDir) {
-    auto rootPath = dstDir ? dstDir : &g_realRootDir;
+    auto rootPath = resolveStorageRoot(dstDir);
+    if (!rootPath || srcDir.empty()) {
+        return 0;
+    }
     if (sameDirectory(*rootPath, srcDir)) {
         return true;
     }
     auto count = restoreAllFromDirectory(srcDir, *rootPath, true);
 
     auto specialSrcDir = srcDir + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
-    if (isFileExist(specialSrcDir)) {
-        auto specialDstDir = *rootPath + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
+    auto specialDstDir = *rootPath + MMKV_PATH_SLASH + SPECIAL_CHARACTER_DIRECTORY_NAME;
+    if (isFileExist(specialSrcDir) && !sameDirectory(specialSrcDir, specialDstDir)) {
         count += restoreAllFromDirectory(specialSrcDir, specialDstDir, true);
     }
     return count;
@@ -1729,7 +1842,7 @@ string mmapedKVKey(const string &mmapID, const MMKVPath_t *rootPath, bool alread
 }
 
 string legacyMmapedKVKey(const string &mmapID, const MMKVPath_t *rootPath) {
-    if (rootPath && (*rootPath != g_rootDir)) {
+    if (rootPath && (*rootPath != MMKV::getRootDir())) {
         return md5(*rootPath + MMKV_PATH_SLASH + string2MMKVPath_t(mmapID));
     }
     return mmapID;
@@ -1769,6 +1882,43 @@ MMKVPath_t crcPathWithPath(const MMKVPath_t &kvPath) {
     return kvPath + CRC_SUFFIX;
 }
 
+static bool endsWithCrcIgnoreCase(const string &mmapID) {
+    if (mmapID.size() <= 4) {
+        return false;
+    }
+    const char *suffix = mmapID.data() + mmapID.size() - 4;
+    return suffix[0] == '.' &&
+           (suffix[1] == 'c' || suffix[1] == 'C') &&
+           (suffix[2] == 'r' || suffix[2] == 'R') &&
+           (suffix[3] == 'c' || suffix[3] == 'C');
+}
+
+bool hasCrcSuffixCollision(const string &mmapID, const MMKVPath_t &rootDir) {
+    const char *specialCharacters = "\\/:*?\"<>|";
+    for (auto ch : mmapID) {
+        if (strchr(specialCharacters, ch) != nullptr) {
+            return false;
+        }
+    }
+    auto kvPath = rootDir + MMKV_PATH_SLASH + string2MMKVPath_t(mmapID);
+    if (endsWithCrcIgnoreCase(mmapID)) {
+        auto baseID = mmapID.substr(0, mmapID.size() - 4);
+        auto basePath = rootDir + MMKV_PATH_SLASH + string2MMKVPath_t(baseID);
+        auto baseCrcPath = crcPathWithPath(basePath);
+        if (isFileExist(basePath) && isFileExist(baseCrcPath) && sameDirectory(kvPath, baseCrcPath)) {
+            MMKVError("reject creating mmkv [%s]: collides with existing [%s] meta file", mmapID.c_str(), baseID.c_str());
+            return true;
+        }
+    }
+    auto crcPath = crcPathWithPath(kvPath);
+    auto crcCrcPath = crcPathWithPath(crcPath);
+    if (!isFileExist(kvPath) && isFileExist(crcPath) && isFileExist(crcCrcPath)) {
+        MMKVError("reject creating mmkv [%s]: meta file collides with existing [%s.crc]", mmapID.c_str(), mmapID.c_str());
+        return true;
+    }
+    return false;
+}
+
 MMKVRecoverStrategic onMMKVCRCCheckFail(const string &mmapID) {
     if (g_handler) {
         return g_handler->onMMKVCRCCheckFail(mmapID);
@@ -1786,9 +1936,10 @@ MMKVRecoverStrategic onMMKVFileLengthError(const string &mmapID) {
 // NameSpace
 
 NameSpace MMKV::nameSpace(const MMKVPath_t &rootDir) {
-    if (!g_instanceLock) {
-        ensureMinimalInitialize();
+    if (rootDir.empty()) {
+        return NameSpace(g_emptyRootDir);
     }
+    ensureMinimalInitialize();
 
     static ThreadOnceToken_t once = ThreadOnceUninitialized;
     ThreadLock::ThreadOnce(&once, []{
@@ -1799,9 +1950,9 @@ NameSpace MMKV::nameSpace(const MMKVPath_t &rootDir) {
 
     auto itr = g_realRootMap.find(rootDir);
     if (itr == g_realRootMap.end()) {
-        auto realRoot = absolutePath(rootDir);
-        if (realRoot.ends_with(MMKV_PATH_SLASH)) {
-            realRoot.erase(realRoot.size() - 1);
+        auto realRoot = absoluteDirectoryPath(rootDir);
+        if (realRoot.empty()) {
+            return NameSpace(g_emptyRootDir);
         }
         itr = g_realRootMap.emplace(rootDir, realRoot).first;
     }
@@ -1809,11 +1960,11 @@ NameSpace MMKV::nameSpace(const MMKVPath_t &rootDir) {
 }
 
 NameSpace MMKV::defaultNameSpace() {
-    if (g_rootDir.empty()) {
-        MMKVWarning("MMKV has not been initialized, there's no default NameSpace.");
-        return NameSpace(MMKVPath_t());
+    if (auto root = resolveStorageRoot(nullptr)) {
+        return NameSpace(*root);
     }
-    return NameSpace(g_realRootDir);
+    MMKVWarning("MMKV has not been initialized, there's no default NameSpace.");
+    return NameSpace(g_emptyRootDir);
 }
 
 MMKV *NameSpace::mmkvWithID(const string &mmapID, MMKVMode mode, const string *cryptKey, size_t expectedCapacity, bool aes256) {
@@ -1825,10 +1976,13 @@ MMKV *NameSpace::mmkvWithID(const string &mmapID, MMKVMode mode, const string *c
 #endif
     config.rootPath = &m_rootDir;
     config.expectedCapacity = expectedCapacity;
-    return MMKV::getMMKVWithID(mmapID, config);
+    return mmkvWithID(mmapID, config);
 }
 
 MMKV *NameSpace::mmkvWithID(const string &mmapID, const MMKVConfig &config) {
+    if (m_rootDir.empty()) {
+        return nullptr;
+    }
     if (!config.rootPath || *config.rootPath != m_rootDir) {
         auto newConfig = config;
         newConfig.rootPath = &m_rootDir;

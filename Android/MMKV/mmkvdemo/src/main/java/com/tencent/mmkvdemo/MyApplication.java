@@ -124,8 +124,13 @@ public class MyApplication extends Application implements MMKVHandler {
     private void testNameSpace() {
         final String nsRoot = getFilesDir().getAbsolutePath() + "/namespace";
         final NameSpace ns = MMKV.nameSpace(nsRoot);
-        MMKV mmkv = ns.mmkvWithID("test/namespace/crypt", MMKV.MULTI_PROCESS_MODE, "crypt_key", 4096 * 2);
+        final String mmapID = "test/namespace/crypt";
+        MMKV mmkv = ns.mmkvWithID(mmapID, MMKV.MULTI_PROCESS_MODE, "crypt_key", 4096 * 2);
         MainActivity.testMMKV(mmkv, false);
+        boolean exists = ns.checkExist(mmapID);
+        boolean valid = ns.isFileValid(mmapID);
+        Log.i("MMKV", mmapID + " checkExist: " + exists + ", isFileValid: " + valid);
+        assert exists && valid;
 
         System.loadLibrary("mmkvdemo");
 
