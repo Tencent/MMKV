@@ -31,8 +31,8 @@ dependencies:
 
 If your app also depends on native MMKV, upgrade that dependency to **v2.5.0**. Flutter requires the updated native API to open stores, even if you leave `rotateIVOnFirstWrite` disabled and never call `getExpireTimeForKey`.
 
-#### iOS  
-MMKV v2.5.0 requires iOS 15.0 or later.
+#### iOS and macOS
+The minimum deployment targets for MMKV v2.5.0 are iOS 15.0 and macOS 12.0.
 
 Starting from v1.3.5, there's **no need** to change the plugin name 'mmkv' to 'mmkvflutter'. You should remove the script (`fix_mmkv_plugin_name()`) previously added in your Podfile. 
 

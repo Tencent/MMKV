@@ -97,7 +97,7 @@ For more benchmark data, please refer to [our benchmark](https://github.com/Tenc
 
 # MMKV for iOS/macOS
 
-MMKV v2.5.0 raises the minimum supported versions to iOS 15.0, tvOS 15.0, and watchOS 9.0.
+The minimum deployment targets for MMKV v2.5.0 are iOS 15.0, macOS 12.0, tvOS 15.0, watchOS 9.0, and visionOS 1.0.
 
 ## Features
 

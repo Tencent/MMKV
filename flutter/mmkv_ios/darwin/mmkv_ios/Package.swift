@@ -14,7 +14,7 @@ let package = Package(
     name: "mmkv_ios",
     platforms: [
         .iOS("15.0"),
-        .macOS("10.15")
+        .macOS("12.0")
     ],
     products: [
         // Dart resolves the bridge functions through DynamicLibrary.process().
