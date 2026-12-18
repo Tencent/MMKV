@@ -24,6 +24,7 @@
 package mmkv
 
 import (
+	"fmt"
 	"testing"
 	"time"
 	//     "regexp"
@@ -92,5 +93,37 @@ func TestGetExpireTimeForKey(t *testing.T) {
 	}
 	if got := kv.GetExpireTimeForKey("expired"); got != 0 {
 		t.Fatalf("purged entry = %d, want 0", got)
+	}
+}
+
+func TestRemoveKeys(t *testing.T) {
+	rootDir := t.TempDir()
+	InitializeMMKVWithLogLevel(rootDir, MMKVLogNone)
+	kv := MMKVWithIDAndConfig("remove_keys", Config{RootPath: rootDir})
+	defer kv.Close()
+
+	// keys built at run time, not string literals
+	keys := make([]string, 0, 4)
+	for i := 0; i < 4; i++ {
+		key := fmt.Sprintf("key%d", i)
+		if !kv.SetInt32(int32(i), key) {
+			t.Fatalf("SetInt32(%q) failed", key)
+		}
+		keys = append(keys, key)
+	}
+
+	kv.RemoveKeys([]string{keys[0], "", keys[1]})
+	for i, key := range keys {
+		if got, want := kv.Contains(key), i >= 2; got != want {
+			t.Fatalf("Contains(%q) = %v, want %v", key, got, want)
+		}
+	}
+
+	if !kv.SetString("value", "literal") {
+		t.Fatal("SetString failed")
+	}
+	kv.RemoveKeys(kv.AllKeys())
+	if got := kv.Count(); got != 0 {
+		t.Fatalf("Count() = %d after removing all keys, want 0", got)
 	}
 }
