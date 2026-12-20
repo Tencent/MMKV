@@ -707,6 +707,9 @@ static BOOL g_hasCalledInitializeMMKV = NO;
 }
 - (nullable NSString *)getStringForKey:(NSString *)key defaultValue:(nullable NSString *)defaultValue hasValue:(MMKV_OUT BOOL *)hasValue {
     if (key.length <= 0) {
+        if (hasValue != nil) {
+            *hasValue = false;
+        }
         return defaultValue;
     }
     NSString *valueString = [self getObjectOfClass:NSString.class forKey:key];
@@ -715,6 +718,8 @@ static BOOL g_hasCalledInitializeMMKV = NO;
             *hasValue = false;
         }
         valueString = defaultValue;
+    } else if (hasValue != nil) {
+        *hasValue = true;
     }
     return valueString;
 }
@@ -727,6 +732,9 @@ static BOOL g_hasCalledInitializeMMKV = NO;
 }
 - (nullable NSDate *)getDateForKey:(NSString *)key defaultValue:(nullable NSDate *)defaultValue hasValue:(MMKV_OUT BOOL *)hasValue {
     if (key.length <= 0) {
+        if (hasValue != nil) {
+            *hasValue = false;
+        }
         return defaultValue;
     }
     NSDate *valueDate = [self getObjectOfClass:NSDate.class forKey:key];
@@ -735,6 +743,8 @@ static BOOL g_hasCalledInitializeMMKV = NO;
             *hasValue = false;
         }
         valueDate = defaultValue;
+    } else if (hasValue != nil) {
+        *hasValue = true;
     }
     return valueDate;
 }
@@ -747,6 +757,9 @@ static BOOL g_hasCalledInitializeMMKV = NO;
 }
 - (nullable NSData *)getDataForKey:(NSString *)key defaultValue:(nullable NSData *)defaultValue hasValue:(MMKV_OUT BOOL *)hasValue {
     if (key.length <= 0) {
+        if (hasValue != nil) {
+            *hasValue = false;
+        }
         return defaultValue;
     }
     NSData *valueData = [self getObjectOfClass:NSData.class forKey:key];
@@ -755,6 +768,8 @@ static BOOL g_hasCalledInitializeMMKV = NO;
             *hasValue = false;
         }
         valueData = defaultValue;
+    } else if (hasValue != nil) {
+        *hasValue = true;
     }
     return valueData;
 }
