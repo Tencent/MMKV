@@ -660,14 +660,25 @@ func (kv ctorMMKV) GetStringBuffer(key string) MMBuffer {
 	return kv.GetBytesBuffer(key)
 }
 
+// byteSlicePtr returns a pointer that is safe to hand to cgo even when the
+// slice is empty. encodeBytes treats a null pointer as "remove the key", so an
+// empty slice must still map to a non-nil pointer.
+func byteSlicePtr(value []byte) unsafe.Pointer {
+	if len(value) == 0 {
+		var placeholder byte
+		return unsafe.Pointer(&placeholder)
+	}
+	return unsafe.Pointer(&value[0])
+}
+
 func (kv ctorMMKV) SetBytes(value []byte, key string) bool {
-	cValue := C.wrapGoByteSlice(unsafe.Pointer(&value[0]), C.size_t(len(value)))
+	cValue := C.wrapGoByteSlice(byteSlicePtr(value), C.size_t(len(value)))
 	ret := C.encodeBytes(unsafe.Pointer(kv), C.wrapGoString(key), cValue)
 	return bool(ret)
 }
 
 func (kv ctorMMKV) SetBytesExpire(value []byte, key string, expireDuration uint32) bool {
-	cValue := C.wrapGoByteSlice(unsafe.Pointer(&value[0]), C.size_t(len(value)))
+	cValue := C.wrapGoByteSlice(byteSlicePtr(value), C.size_t(len(value)))
 	ret := C.encodeBytes_v2(unsafe.Pointer(kv), C.wrapGoString(key), cValue, C.uint32_t(expireDuration))
 	return bool(ret)
 }
