@@ -127,3 +127,28 @@ func TestRemoveKeys(t *testing.T) {
 		t.Fatalf("Count() = %d after removing all keys, want 0", got)
 	}
 }
+
+func TestSetBytesEmpty(t *testing.T) {
+	rootDir := t.TempDir()
+	InitializeMMKVWithLogLevel(rootDir, MMKVLogNone)
+	kv := MMKVWithIDAndConfig("set_bytes_empty", Config{RootPath: rootDir})
+	defer kv.Close()
+
+	for _, value := range [][]byte{{}, nil} {
+		if !kv.SetBytes(value, "empty") {
+			t.Fatal("SetBytes(empty) failed")
+		}
+		if !kv.Contains("empty") {
+			t.Fatal("empty value was not stored")
+		}
+		if got := kv.GetBytes("empty"); len(got) != 0 {
+			t.Fatalf("GetBytes = %v, want empty", got)
+		}
+		if !kv.SetBytesExpire(value, "empty_expire", 0) {
+			t.Fatal("SetBytesExpire(empty) failed")
+		}
+		if !kv.Contains("empty_expire") {
+			t.Fatal("empty value with expire was not stored")
+		}
+	}
+}
