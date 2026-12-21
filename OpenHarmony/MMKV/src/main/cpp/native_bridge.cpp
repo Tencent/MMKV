@@ -267,8 +267,10 @@ static napi_value Int32ToNValue(napi_env env, int32_t value) {
 }
 
 static int32_t NValueToInt32(napi_env env, napi_value value) {
-    int32_t result;
-    napi_get_value_int32(env, value, &result);
+    int32_t result = 0;
+    if (napi_get_value_int32(env, value, &result) != napi_ok) {
+        return 0;
+    }
     return result;
 }
 
@@ -286,8 +288,10 @@ static napi_value UInt32ToNValue(napi_env env, uint32_t value) {
 }
 
 static uint32_t NValueToUInt32(napi_env env, napi_value value) {
-    uint32_t result;
-    napi_get_value_uint32(env, value, &result);
+    uint32_t result = 0;
+    if (napi_get_value_uint32(env, value, &result) != napi_ok) {
+        return 0;
+    }
     return result;
 }
 
@@ -305,8 +309,10 @@ static napi_value DoubleToNValue(napi_env env, double value) {
 }
 
 static double NValueToDouble(napi_env env, napi_value value) {
-    double result;
-    napi_get_value_double(env, value, &result);
+    double result = 0;
+    if (napi_get_value_double(env, value, &result) != napi_ok) {
+        return 0;
+    }
     return result;
 }
 
@@ -317,9 +323,11 @@ static napi_value Int64ToNValue(napi_env env, int64_t value) {
 }
 
 static int64_t NValueToInt64(napi_env env, napi_value value) {
-    int64_t result;
-    bool lossless;
-    napi_get_value_bigint_int64(env, value, &result, &lossless);
+    int64_t result = 0;
+    bool lossless = false;
+    if (napi_get_value_bigint_int64(env, value, &result, &lossless) != napi_ok) {
+        return 0;
+    }
     return result;
 }
 
@@ -333,9 +341,11 @@ static uint64_t NValueToUInt64(napi_env env, napi_value value, bool maybeUndefin
     if (maybeUndefined && IsNValueUndefined(env, value)) {
         return 0;
     }
-    uint64_t result;
-    bool lossless;
-    napi_get_value_bigint_uint64(env, value, &result, &lossless);
+    uint64_t result = 0;
+    bool lossless = false;
+    if (napi_get_value_bigint_uint64(env, value, &result, &lossless) != napi_ok) {
+        return 0;
+    }
     return result;
 }
 
