@@ -10,6 +10,8 @@ static size_t checks = 0;
     std::cerr << "Failed at line " << __LINE__ << ": " << #condition << '\n'; std::abort(); } } while (false)
 #define NAPI_CALL(call) do { if ((call) != napi_ok) { return nullptr; } } while (false)
 
+#define NAPI_GET_ARGS(env, info, argc, args) NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr))
+
 napi_status napi_get_arraybuffer_info(napi_env, napi_value value, void **data, size_t *length) {
     if (!value || value->type != TestValueType::ArrayBuffer || value->status != napi_ok) {
         return napi_invalid_arg;

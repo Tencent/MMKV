@@ -45,6 +45,12 @@ static LogLevel MMKVLogLevelDesc(MMKVLogLevel level) {
     }
 }
 
+void mmkv::logToOHOS(MMKVLogLevel level, const char *file, int line, const char *function, MMKVLog_t message) {
+    auto desc = MMKVLogLevelDesc(level);
+    OH_LOG_Print(LOG_APP, desc, 0, APP_NAME, "<%{public}s:%{public}d::%{public}s> %{public}s",
+                 file, line, function, message.c_str());
+}
+
 void _MMKVLogWithLevel(MMKVLogLevel level, const char *filename, const char *func, int line, const char *format, ...) {
     if (level >= g_currentLogLevel) {
         string message;
@@ -66,12 +72,10 @@ void _MMKVLogWithLevel(MMKVLogLevel level, const char *filename, const char *fun
             va_end(args);
         }
 
-        if (g_handler) {
-            g_handler->mmkvLog(level, filename, line, func, message);
+        if (auto handler = g_handler.load()) {
+            handler->mmkvLog(level, filename, line, func, message);
         } else {
-            auto desc = MMKVLogLevelDesc(level);
-            OH_LOG_Print(LOG_APP, desc, 0, APP_NAME, "<%{public}s:%{public}d::%{public}s> %{public}s",
-                filename, line, func, message.c_str());
+            mmkv::logToOHOS(level, filename, line, func, message);
         }
     }
 }
@@ -135,7 +139,9 @@ void _MMKVLogWithLevel(MMKVLogLevel level, const char *filename, const char *fun
 #    endif // MMKV_ANDROID
 
 #else // ENABLE_MMKV_LOG
-#    if defined(MMKV_ANDROID) && !defined(MMKV_OHOS)
+#    if defined(MMKV_OHOS)
+void mmkv::logToOHOS(MMKVLogLevel, const char *, int, const char *, MMKVLog_t) {}
+#    elif defined(MMKV_ANDROID)
 void mmkv::logToAndroid(MMKVLogLevel, const char *, int, const char *, MMKVLog_t) {}
 #    endif
 #endif // ENABLE_MMKV_LOG

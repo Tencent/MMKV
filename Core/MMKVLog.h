@@ -25,6 +25,9 @@
 #include "MMKVPredef.h"
 #include "MMKVHandler.h"
 
+#ifdef MMKV_OHOS
+#include <atomic>
+#endif
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
@@ -37,7 +40,11 @@
 void _MMKVLogWithLevel(
     MMKV_NAMESPACE_PREFIX::MMKVLogLevel level, const char* filename, const char* func, int line, const char* format, ...);
 
-#if defined(MMKV_ANDROID) && !defined(MMKV_OHOS)
+#if defined(MMKV_OHOS)
+namespace mmkv {
+void logToOHOS(MMKVLogLevel level, const char *file, int line, const char *function, MMKVLog_t message);
+}
+#elif defined(MMKV_ANDROID)
 namespace mmkv {
 // Write an already formatted message without invoking the registered handler.
 void logToAndroid(MMKVLogLevel level, const char *file, int line, const char *function, MMKVLog_t message);
@@ -46,8 +53,14 @@ void logToAndroid(MMKVLogLevel level, const char *file, int line, const char *fu
 
 MMKV_NAMESPACE_BEGIN
 
+#ifdef MMKV_OHOS
+// ArkTS workers may initialize the bridge while other threads are dispatching callbacks.
+extern std::atomic<MMKVLogLevel> g_currentLogLevel;
+extern std::atomic<mmkv::MMKVHandler *> g_handler;
+#else
 extern MMKVLogLevel g_currentLogLevel;
 extern mmkv::MMKVHandler *g_handler;
+#endif
 
 // enable logging
 #define ENABLE_MMKV_LOG

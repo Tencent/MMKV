@@ -26,6 +26,7 @@
 #include "napi/native_api.h"
 #include "CheckedArrayBufferSlice.h"
 #include <cstdint>
+#include <memory>
 #include <string>
 
 using namespace std;
@@ -68,7 +69,7 @@ static string NValueToString(napi_env env, napi_value value, bool maybeUndefined
 
 static napi_value StringToNValue(napi_env env, const string &value) {
     napi_value result;
-    napi_create_string_utf8(env, value.data(), value.size(), &result);
+    NAPI_CALL(napi_create_string_utf8(env, value.data(), value.size(), &result));
     return result;
 }
 
@@ -253,7 +254,7 @@ static bool NValueToBool(napi_env env, napi_value value, bool maybeUndefined) {
 
 static napi_value Int32ToNValue(napi_env env, int32_t value) {
     napi_value result;
-    napi_create_int32(env, value, &result);
+    NAPI_CALL(napi_create_int32(env, value, &result));
     return result;
 }
 
@@ -313,213 +314,209 @@ static MMKV *NValueToMMKV(napi_env env, napi_value value) {
     return NValueToNumber(env, value, handle) ? reinterpret_cast<MMKV *>(handle) : nullptr;
 }
 
-struct CallbackInfo {
-    napi_ref handlerRef = nullptr;
+// Persistent references belong to one N-API environment. A candidate owns all
+// references it creates until validation and both preference calls succeed.
+struct CallbackRefs {
+    enum Method { Log, CRCCheckFail, FileLengthError, ContentChanged, ContentLoaded, Count };
+    napi_env env;
+    napi_ref receiver = nullptr;
+    napi_ref methods[Count] = {};
 
-    napi_ref callbacks[7] = {};
-    napi_ref &wantLogRedirect = callbacks[0];
-    napi_ref &mmkvLog = callbacks[1];
-    napi_ref &onMMKVCRCCheckFail = callbacks[2];
-    napi_ref &onMMKVFileLengthError = callbacks[3];
-    napi_ref &wantContentChangeNotification = callbacks[4];
-    napi_ref &onContentChangedByOuterProcess = callbacks[5];
-    napi_ref &onMMKVContentLoadSuccessfully = callbacks[6];
+    explicit CallbackRefs(napi_env env) : env(env) {}
+    CallbackRefs(const CallbackRefs &) = delete;
+    CallbackRefs &operator=(const CallbackRefs &) = delete;
+
+    ~CallbackRefs() {
+        for (auto method : methods) {
+            if (method) {
+                napi_delete_reference(env, method);
+            }
+        }
+        if (receiver) {
+            napi_delete_reference(env, receiver);
+        }
+    }
+
+    bool prepare(napi_value handler) {
+        static constexpr const char *names[] = {
+            "mmkvLog", "onMMKVCRCCheckFail", "onMMKVFileLengthError", "onContentChangedByOuterProcess",
+            "onMMKVContentLoadSuccessfully", "wantLogRedirect", "wantContentChangeNotification"
+        };
+        napi_valuetype type;
+        if (napi_typeof(env, handler, &type) != napi_ok || type != napi_object) {
+            return false;
+        }
+        napi_value functions[std::size(names)] = {};
+        for (size_t i = 0; i < std::size(names); ++i) {
+            if (napi_get_named_property(env, handler, names[i], &functions[i]) != napi_ok ||
+                napi_typeof(env, functions[i], &type) != napi_ok || type != napi_function) {
+                return false;
+            }
+        }
+
+        // Preference methods are queried only at initialization. They need no persistent references.
+        for (size_t i = Count; i < std::size(names); ++i) {
+            napi_value result = nullptr;
+            if (napi_call_function(env, handler, functions[i], 0, nullptr, &result) != napi_ok ||
+                napi_typeof(env, result, &type) != napi_ok || type != napi_boolean) {
+                return false;
+            }
+        }
+        if (napi_create_reference(env, handler, 1, &receiver) != napi_ok) {
+            return false;
+        }
+        for (size_t i = 0; i < Count; ++i) {
+            if (napi_create_reference(env, functions[i], 1, &methods[i]) != napi_ok) {
+                return false;
+            }
+        }
+        return true;
+    }
 };
 
-static const char *g_arrCallbackNames[] = {
-    "wantLogRedirect",
-    "mmkvLog",
-    "onMMKVCRCCheckFail",
-    "onMMKVFileLengthError",
-    "wantContentChangeNotification",
-    "onContentChangedByOuterProcess",
-    "onMMKVContentLoadSuccessfully"
+// Core has one process-wide adapter. Each module instance owns its own JS references.
+struct CallbackState {
+    std::unique_ptr<CallbackRefs> refs;
+
+    static void cleanup(void *data) {
+        delete static_cast<CallbackState *>(data);
+    }
 };
 
-static CallbackInfo g_callbackInfo;
+// Only dispatch synchronous callbacks inside the current ArkTS call. Foreign
+// threads have no scope, and nested calls restore the previous environment.
+static thread_local CallbackState *g_currentCallbacks = nullptr;
 
-static std::tuple<bool, bool, bool> initCallbacks(napi_env env, napi_value callbackArg) {
-    if (IsNValueUndefined(env, callbackArg)) {
-        return {false, false, false};
-    }
-    napi_valuetype valueType;
-    napi_typeof(env, callbackArg, &valueType);
-    if (valueType != napi_object) {
-        napi_throw_type_error(env, nullptr, "Expected an object as the callback argument");
-        return {false, false, false};
-    }
+struct CallbackScope {
+    CallbackState *previous = g_currentCallbacks;
 
-    bool hasCallback = false;
-    for (size_t index = 0; index < (sizeof(g_arrCallbackNames) / sizeof(g_arrCallbackNames[0])); index++) {
-        auto &name = g_arrCallbackNames[index];
-        napi_value callback;
-        if (napi_get_named_property(env, callbackArg, name, &callback) != napi_ok) {
-            continue;
+    explicit CallbackScope(void *data) { g_currentCallbacks = static_cast<CallbackState *>(data); }
+    ~CallbackScope() { g_currentCallbacks = previous; }
+};
+
+#define NAPI_GET_ARGS(env, info, argc, args)                                                                           \
+    void *callbackData = nullptr;                                                                                      \
+    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, &callbackData));                                      \
+    CallbackScope callbackScope(callbackData)
+
+// Resolve local handles before entering JS. A callback can replace its own
+// registration without invalidating this invocation or changing its receiver.
+struct CallbackInvocation {
+    napi_env env = nullptr;
+    napi_value receiver = nullptr;
+    napi_value method = nullptr;
+
+    bool resolve(CallbackRefs::Method index) {
+        if (!g_currentCallbacks || !g_currentCallbacks->refs) {
+            return false;
         }
-        napi_valuetype callbackType;
-        napi_typeof(env, callback, &callbackType);
-        if (callbackType != napi_function) {
-            napi_throw_type_error(env, nullptr, "Expected a function as the callback");
-            continue;
-        }
-        hasCallback = true;
-
-        napi_create_reference(env, callback, 1, &g_callbackInfo.callbacks[index]);
+        const auto &refs = *g_currentCallbacks->refs;
+        env = refs.env;
+        bool pending = false;
+        return napi_is_exception_pending(env, &pending) == napi_ok && !pending &&
+               napi_get_reference_value(env, refs.receiver, &receiver) == napi_ok && receiver &&
+               napi_get_reference_value(env, refs.methods[index], &method) == napi_ok && method;
     }
-    if (hasCallback) {
-        napi_create_reference(env, callbackArg, 1, &g_callbackInfo.handlerRef);
-    }
+};
 
-    bool wantLogRedirect = false;
-    if (g_callbackInfo.wantLogRedirect) {
-        napi_value callback;
-        napi_get_reference_value(env, g_callbackInfo.wantLogRedirect, &callback);
-
-        napi_value result;
-        napi_call_function(env, callbackArg, callback, 0, nullptr, &result);
-        wantLogRedirect = NValueToBool(env, result);
-    }
-
-    bool wantContentChangeNotification = false;
-    if (g_callbackInfo.wantContentChangeNotification) {
-        napi_value callback;
-        napi_get_reference_value(env, g_callbackInfo.wantContentChangeNotification, &callback);
-
-        napi_value result;
-        napi_call_function(env, callbackArg, callback, 0, nullptr, &result);
-        wantContentChangeNotification = NValueToBool(env, result);
-    }
-
-    return {hasCallback, wantLogRedirect, wantContentChangeNotification};
-}
-
-static napi_env g_env = nullptr;
-
-// C++ adapter class that bridges mmkv::MMKVHandler to NAPI
 class NAPIMMKVHandler : public mmkv::MMKVHandler {
+    static MMKVRecoverStrategic recover(CallbackRefs::Method method, const string &mmapID) {
+        CallbackInvocation call;
+        if (call.resolve(method)) {
+            napi_value arg = StringToNValue(call.env, mmapID);
+            napi_value result = nullptr;
+            int32_t strategy;
+            if (arg && napi_call_function(call.env, call.receiver, call.method, 1, &arg, &result) == napi_ok &&
+                napi_get_value_int32(call.env, result, &strategy) == napi_ok) {
+                return static_cast<MMKVRecoverStrategic>(strategy);
+            }
+        }
+        return OnErrorDiscard;
+    }
+
+    static void notify(CallbackRefs::Method method, const string &mmapID) {
+        CallbackInvocation call;
+        if (call.resolve(method)) {
+            if (napi_value arg = StringToNValue(call.env, mmapID)) {
+                napi_call_function(call.env, call.receiver, call.method, 1, &arg, nullptr);
+            }
+        }
+    }
+
 public:
     void mmkvLog(MMKVLogLevel level, const char *file, int line, const char *function, MMKVLog_t message) override {
-        if (!g_env || !g_callbackInfo.mmkvLog) {
+        CallbackInvocation call;
+        if (!call.resolve(CallbackRefs::Log)) {
+            mmkv::logToOHOS(level, file, line, function, message);
             return;
         }
-        napi_value handler;
-        napi_get_reference_value(g_env, g_callbackInfo.handlerRef, &handler);
-        napi_value callback;
-        napi_get_reference_value(g_env, g_callbackInfo.mmkvLog, &callback);
-
         napi_value args[] = {
-            Int32ToNValue(g_env, level),
-            StringToNValue(g_env, file),
-            Int32ToNValue(g_env, line),
-            StringToNValue(g_env, function),
-            StringToNValue(g_env, message)
+            Int32ToNValue(call.env, level), StringToNValue(call.env, file), Int32ToNValue(call.env, line),
+            StringToNValue(call.env, function), StringToNValue(call.env, message)
         };
-
-        napi_value result;
-        napi_call_function(g_env, handler, callback, sizeof(args) / sizeof(args[0]), args, &result);
+        for (auto arg : args) {
+            if (!arg) {
+                return;
+            }
+        }
+        napi_call_function(call.env, call.receiver, call.method, std::size(args), args, nullptr);
     }
 
     MMKVRecoverStrategic onMMKVCRCCheckFail(const std::string &mmapID) override {
-        if (!g_env || !g_callbackInfo.onMMKVCRCCheckFail) {
-            return OnErrorDiscard;
-        }
-        napi_value handler;
-        napi_get_reference_value(g_env, g_callbackInfo.handlerRef, &handler);
-        napi_value callback;
-        napi_get_reference_value(g_env, g_callbackInfo.onMMKVCRCCheckFail, &callback);
-
-        napi_value args[] = { StringToNValue(g_env, mmapID) };
-
-        napi_value result;
-        if (napi_call_function(g_env, handler, callback, sizeof(args) / sizeof(args[0]), args, &result) == napi_ok) {
-            int32_t strategy;
-            if (NValueToNumber(g_env, result, strategy)) {
-                return static_cast<MMKVRecoverStrategic>(strategy);
-            }
-        }
-        return OnErrorDiscard;
+        return recover(CallbackRefs::CRCCheckFail, mmapID);
     }
 
     MMKVRecoverStrategic onMMKVFileLengthError(const std::string &mmapID) override {
-        if (!g_env || !g_callbackInfo.onMMKVFileLengthError) {
-            return OnErrorDiscard;
-        }
-        napi_value handler;
-        napi_get_reference_value(g_env, g_callbackInfo.handlerRef, &handler);
-        napi_value callback;
-        napi_get_reference_value(g_env, g_callbackInfo.onMMKVFileLengthError, &callback);
-
-        napi_value args[] = { StringToNValue(g_env, mmapID) };
-
-        napi_value result;
-        if (napi_call_function(g_env, handler, callback, sizeof(args) / sizeof(args[0]), args, &result) == napi_ok) {
-            int32_t strategy;
-            if (NValueToNumber(g_env, result, strategy)) {
-                return static_cast<MMKVRecoverStrategic>(strategy);
-            }
-        }
-        return OnErrorDiscard;
+        return recover(CallbackRefs::FileLengthError, mmapID);
     }
 
     void onContentChangedByOuterProcess(const std::string &mmapID) override {
-        if (!g_env || !g_callbackInfo.onContentChangedByOuterProcess) {
-            return;
-        }
-        napi_value handler;
-        napi_get_reference_value(g_env, g_callbackInfo.handlerRef, &handler);
-        napi_value callback;
-        napi_get_reference_value(g_env, g_callbackInfo.onContentChangedByOuterProcess, &callback);
-
-        napi_value args[] = { StringToNValue(g_env, mmapID) };
-
-        napi_value result;
-        napi_call_function(g_env, handler, callback, sizeof(args) / sizeof(args[0]), args, &result);
+        notify(CallbackRefs::ContentChanged, mmapID);
     }
 
     void onMMKVContentLoadSuccessfully(const std::string &mmapID) override {
-        if (!g_env || !g_callbackInfo.onMMKVContentLoadSuccessfully) {
-            return;
-        }
-        napi_value handler;
-        napi_get_reference_value(g_env, g_callbackInfo.handlerRef, &handler);
-        napi_value callback;
-        napi_get_reference_value(g_env, g_callbackInfo.onMMKVContentLoadSuccessfully, &callback);
-
-        napi_value args[] = { StringToNValue(g_env, mmapID) };
-
-        napi_value result;
-        napi_call_function(g_env, handler, callback, sizeof(args) / sizeof(args[0]), args, &result);
+        notify(CallbackRefs::ContentLoaded, mmapID);
     }
 };
 
 static NAPIMMKVHandler g_napiHandler;
 
 static napi_value initialize(napi_env env, napi_callback_info info) {
-    g_env = env;
-
     size_t argc = 4;
-    napi_value args[4] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args , nullptr, nullptr));
+    napi_value args[4] = {};
+    NAPI_GET_ARGS(env, info, argc, args);
 
     auto rootDir = NValueToString(env, args[0]);
     auto cacheDir = NValueToString(env, args[1]);
-
     int32_t logLevel;
     NAPI_CALL(napi_get_value_int32(env, args[2], &logLevel));
-
-    auto [hasCallback, wantLogRedirect, wantContentChangeNotification] = initCallbacks(env, args[3]);
-    mmkv::MMKVHandler *handler = (hasCallback || wantLogRedirect) ? &g_napiHandler : nullptr;
-
-    MMKVInfo("rootDir: %s, cacheDir: %s, log level:%d, has callback: %d, want log redirect: %d",
-        rootDir.c_str(), cacheDir.c_str(), logLevel, hasCallback, wantLogRedirect);
-
-    MMKV::initializeMMKV(rootDir, (MMKVLogLevel) logLevel, handler);
-    setAndroidTmpDir(cacheDir);
-
-    if (hasCallback || wantLogRedirect || wantContentChangeNotification) {
-        MMKV::registerHandler(&g_napiHandler);
+    bool pending = false;
+    if (napi_is_exception_pending(env, &pending) != napi_ok || pending) {
+        return nullptr;
+    }
+    if (rootDir.empty()) {
+        napi_throw_type_error(env, nullptr, "Expected a non-empty MMKV root directory");
+        return nullptr;
     }
 
+    std::unique_ptr<CallbackRefs> candidate;
+    if (argc >= 4 && !IsNValueUndefined(env, args[3])) {
+        candidate = std::make_unique<CallbackRefs>(env);
+        if (!candidate->prepare(args[3])) {
+            if (napi_is_exception_pending(env, &pending) == napi_ok && !pending) {
+                napi_throw_type_error(env, nullptr, "Failed to initialize MMKV callbacks");
+            }
+            return nullptr;
+        }
+    }
+
+    // Never unregister another environment's adapter when clearing this one.
+    g_currentCallbacks->refs = std::move(candidate);
+    MMKV::initializeMMKV(rootDir, static_cast<MMKVLogLevel>(logLevel), &g_napiHandler);
+    setAndroidTmpDir(cacheDir);
+    if (napi_is_exception_pending(env, &pending) != napi_ok || pending) {
+        return nullptr;
+    }
     return StringToNValue(env, MMKV::getRootDir());
 }
 
@@ -564,7 +561,7 @@ static bool ReadConfigOptions(napi_env env, const napi_value *args, MMKVConfig &
 static napi_value getDefaultMMKV(napi_env env, napi_callback_info info) {
     size_t argc = 10;
     napi_value args[10] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     int32_t mode;
     NAPI_CALL(napi_get_value_int32(env, args[0], &mode));
@@ -587,7 +584,7 @@ static napi_value getDefaultMMKV(napi_env env, napi_callback_info info) {
 static napi_value mmkvWithID(napi_env env, napi_callback_info info) {
     size_t argc = 12;
     napi_value args[12] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = nullptr;
     auto mmapID = NValueToString(env, args[0]);
@@ -615,7 +612,7 @@ static napi_value mmkvWithID(napi_env env, napi_callback_info info) {
 static napi_value mmkvWithAshmemFD(napi_env env, napi_callback_info info) {
     size_t argc = 11;
     napi_value args[11] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = nullptr;
     auto mmapID = NValueToString(env, args[0]);
@@ -639,7 +636,7 @@ static napi_value mmkvWithAshmemFD(napi_env env, napi_callback_info info) {
 static napi_value mmapID(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -660,7 +657,7 @@ static napi_value SetValue(napi_env env, MMKV *kv, const std::string &key, const
 static napi_value encodeBool(napi_env env, napi_callback_info info) {
     size_t argc = 4;
     napi_value args[4] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -674,7 +671,7 @@ static napi_value encodeBool(napi_env env, napi_callback_info info) {
 static napi_value decodeBool(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -693,7 +690,7 @@ template <typename T>
 static napi_value encodeNumber(napi_env env, napi_callback_info info) {
     size_t argc = 4;
     napi_value args[4] = {};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -708,7 +705,7 @@ static napi_value encodeNumber(napi_env env, napi_callback_info info) {
 static napi_value decodeInt32(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -725,7 +722,7 @@ static napi_value decodeInt32(napi_env env, napi_callback_info info) {
 static napi_value decodeUInt32(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -742,7 +739,7 @@ static napi_value decodeUInt32(napi_env env, napi_callback_info info) {
 static napi_value decodeInt64(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -759,7 +756,7 @@ static napi_value decodeInt64(napi_env env, napi_callback_info info) {
 static napi_value decodeUInt64(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -776,7 +773,7 @@ static napi_value decodeUInt64(napi_env env, napi_callback_info info) {
 static napi_value decodeFloat(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -793,7 +790,7 @@ static napi_value decodeFloat(napi_env env, napi_callback_info info) {
 static napi_value decodeDouble(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -810,7 +807,7 @@ static napi_value decodeDouble(napi_env env, napi_callback_info info) {
 static napi_value encodeString(napi_env env, napi_callback_info info) {
     size_t argc = 4;
     napi_value args[4] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -824,7 +821,7 @@ static napi_value encodeString(napi_env env, napi_callback_info info) {
 static napi_value decodeString(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -840,7 +837,7 @@ static napi_value decodeString(napi_env env, napi_callback_info info) {
 static napi_value encodeStringSet(napi_env env, napi_callback_info info) {
     size_t argc = 4;
     napi_value args[4] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -854,7 +851,7 @@ static napi_value encodeStringSet(napi_env env, napi_callback_info info) {
 static napi_value decodeStringSet(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -870,7 +867,7 @@ static napi_value decodeStringSet(napi_env env, napi_callback_info info) {
 static napi_value encodeNumberSet(napi_env env, napi_callback_info info) {
     size_t argc = 4;
     napi_value args[4] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -887,7 +884,7 @@ static napi_value encodeNumberSet(napi_env env, napi_callback_info info) {
 static napi_value decodeNumberSet(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -903,7 +900,7 @@ static napi_value decodeNumberSet(napi_env env, napi_callback_info info) {
 static napi_value encodeBoolSet(napi_env env, napi_callback_info info) {
     size_t argc = 4;
     napi_value args[4] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -917,7 +914,7 @@ static napi_value encodeBoolSet(napi_env env, napi_callback_info info) {
 static napi_value decodeBoolSet(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -933,7 +930,7 @@ static napi_value decodeBoolSet(napi_env env, napi_callback_info info) {
 static napi_value encodeBytes(napi_env env, napi_callback_info info) {
     size_t argc = 6;
     napi_value args[6] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     if (argc < 5) {
         return BoolToNValue(env, false);
@@ -955,7 +952,7 @@ static napi_value encodeBytes(napi_env env, napi_callback_info info) {
 static napi_value decodeBytes(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -972,7 +969,7 @@ template <typename T>
 napi_value encodeArray(napi_env env, napi_callback_info info) {
     size_t argc = 6;
     napi_value args[6] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     if (argc < 5) {
         return BoolToNValue(env, false);
@@ -999,7 +996,7 @@ template <typename T>
 napi_value decodeArray(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -1048,7 +1045,7 @@ static napi_value decodeUInt64Array(napi_env env, napi_callback_info info) {
 static napi_value getExpireTimeForKey(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -1061,7 +1058,7 @@ static napi_value getExpireTimeForKey(napi_env env, napi_callback_info info) {
 static napi_value containsKey(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -1074,7 +1071,7 @@ static napi_value containsKey(napi_env env, napi_callback_info info) {
 static napi_value removeValueForKey(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -1087,7 +1084,7 @@ static napi_value removeValueForKey(napi_env env, napi_callback_info info) {
 static napi_value removeValuesForKeys(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (!kv) {
@@ -1104,7 +1101,7 @@ static napi_value removeValuesForKeys(napi_env env, napi_callback_info info) {
 static napi_value count(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto filterExpire = NValueToBool(env, args[1]);
@@ -1117,7 +1114,7 @@ static napi_value count(napi_env env, napi_callback_info info) {
 static napi_value allKeys(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto filterExpire = NValueToBool(env, args[1]);
@@ -1131,7 +1128,7 @@ static napi_value allKeys(napi_env env, napi_callback_info info) {
 static napi_value clearAll(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto keepSpace = NValueToBool(env, args[1]);
@@ -1144,7 +1141,7 @@ static napi_value clearAll(napi_env env, napi_callback_info info) {
 static napi_value sync(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto needSync = NValueToBool(env, args[1]);
@@ -1157,7 +1154,7 @@ static napi_value sync(napi_env env, napi_callback_info info) {
 static napi_value clearMemoryCache(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1169,7 +1166,7 @@ static napi_value clearMemoryCache(napi_env env, napi_callback_info info) {
 static napi_value totalSize(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1181,7 +1178,7 @@ static napi_value totalSize(napi_env env, napi_callback_info info) {
 static napi_value actualSize(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1193,7 +1190,7 @@ static napi_value actualSize(napi_env env, napi_callback_info info) {
 static napi_value lock(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1205,7 +1202,7 @@ static napi_value lock(napi_env env, napi_callback_info info) {
 static napi_value unlock(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1217,7 +1214,7 @@ static napi_value unlock(napi_env env, napi_callback_info info) {
 static napi_value tryLock(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1229,7 +1226,7 @@ static napi_value tryLock(napi_env env, napi_callback_info info) {
 static napi_value getValueSize(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -1243,7 +1240,7 @@ static napi_value getValueSize(napi_env env, napi_callback_info info) {
 static napi_value trim(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1255,7 +1252,7 @@ static napi_value trim(napi_env env, napi_callback_info info) {
 static napi_value importFrom(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     MMKV *kvSrc = NValueToMMKV(env, args[1]);
@@ -1268,7 +1265,7 @@ static napi_value importFrom(napi_env env, napi_callback_info info) {
 static napi_value mmkvClose(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1280,7 +1277,7 @@ static napi_value mmkvClose(napi_env env, napi_callback_info info) {
 static napi_value removeStorage(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     auto mmapID = NValueToString(env, args[0]);
     if (!mmapID.empty()) {
@@ -1296,7 +1293,7 @@ static napi_value removeStorage(napi_env env, napi_callback_info info) {
 static napi_value isFileValid(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     auto mmapID = NValueToString(env, args[0]);
     if (!mmapID.empty()) {
@@ -1314,7 +1311,7 @@ static napi_value isFileValid(napi_env env, napi_callback_info info) {
 static napi_value cryptKey(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1326,7 +1323,7 @@ static napi_value cryptKey(napi_env env, napi_callback_info info) {
 static napi_value reKey(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto cryptKey = NValueToString(env, args[1], true);
@@ -1340,7 +1337,7 @@ static napi_value reKey(napi_env env, napi_callback_info info) {
 static napi_value checkReSetCryptKey(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto cryptKey = NValueToString(env, args[1], true);
@@ -1357,7 +1354,7 @@ static napi_value checkReSetCryptKey(napi_env env, napi_callback_info info) {
 static napi_value backupOneToDirectory(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     auto mmapID = NValueToString(env, args[0]);
     auto dstDir = NValueToString(env, args[1]);
@@ -1372,7 +1369,7 @@ static napi_value backupOneToDirectory(napi_env env, napi_callback_info info) {
 static napi_value restoreOneFromDirectory(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     auto mmapID = NValueToString(env, args[0]);
     auto srcDir = NValueToString(env, args[1]);
@@ -1387,7 +1384,7 @@ static napi_value restoreOneFromDirectory(napi_env env, napi_callback_info info)
 static napi_value backupAllToDirectory(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     auto dstDir = NValueToString(env, args[0]);
     if (!dstDir.empty()) {
@@ -1399,7 +1396,7 @@ static napi_value backupAllToDirectory(napi_env env, napi_callback_info info) {
 static napi_value restoreAllFromDirectory(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     auto srcDir = NValueToString(env, args[0]);
     if (!srcDir.empty()) {
@@ -1411,7 +1408,7 @@ static napi_value restoreAllFromDirectory(napi_env env, napi_callback_info info)
 static napi_value enableAutoKeyExpire(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     uint32_t expireDuration;
@@ -1427,7 +1424,7 @@ static napi_value enableAutoKeyExpire(napi_env env, napi_callback_info info) {
 static napi_value disableAutoKeyExpire(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1439,7 +1436,7 @@ static napi_value disableAutoKeyExpire(napi_env env, napi_callback_info info) {
 static napi_value enableCompareBeforeSet(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1451,7 +1448,7 @@ static napi_value enableCompareBeforeSet(napi_env env, napi_callback_info info) 
 static napi_value disableCompareBeforeSet(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1463,7 +1460,7 @@ static napi_value disableCompareBeforeSet(napi_env env, napi_callback_info info)
 static napi_value ashmemFD(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1475,7 +1472,7 @@ static napi_value ashmemFD(napi_env env, napi_callback_info info) {
 static napi_value ashmemMetaFD(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1487,7 +1484,7 @@ static napi_value ashmemMetaFD(napi_env env, napi_callback_info info) {
 static napi_value createNativeBuffer(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     uint32_t size;
     if (NValueToNumber(env, args[0], size) && size != 0) {
@@ -1500,7 +1497,7 @@ static napi_value createNativeBuffer(napi_env env, napi_callback_info info) {
 static napi_value destroyNativeBuffer(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     uint64_t address;
     uint32_t size;
@@ -1513,7 +1510,7 @@ static napi_value destroyNativeBuffer(napi_env env, napi_callback_info info) {
 static napi_value writeValueToNativeBuffer(napi_env env, napi_callback_info info) {
     size_t argc = 4;
     napi_value args[4] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     auto key = NValueToString(env, args[1]);
@@ -1529,7 +1526,7 @@ static napi_value writeValueToNativeBuffer(napi_env env, napi_callback_info info
 static napi_value isMultiProcess(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1541,7 +1538,7 @@ static napi_value isMultiProcess(napi_env env, napi_callback_info info) {
 static napi_value isReadOnly(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1553,7 +1550,7 @@ static napi_value isReadOnly(napi_env env, napi_callback_info info) {
 static napi_value checkContentChanged(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     MMKV *kv = NValueToMMKV(env, args[0]);
     if (kv) {
@@ -1565,7 +1562,7 @@ static napi_value checkContentChanged(napi_env env, napi_callback_info info) {
 static napi_value getNameSpace(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value args[1] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     auto rootPath = NValueToString(env, args[0]);
     if (!rootPath.empty()) {
@@ -1578,7 +1575,7 @@ static napi_value getNameSpace(napi_env env, napi_callback_info info) {
 static napi_value checkExist(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value args[2] = {nullptr};
-    NAPI_CALL(napi_get_cb_info(env, info, &argc, args, nullptr, nullptr));
+    NAPI_GET_ARGS(env, info, argc, args);
 
     auto mmapID = NValueToString(env, args[0]);
     if (!mmapID.empty()) {
@@ -1677,7 +1674,13 @@ static napi_value Init(napi_env env, napi_value exports) {
         { "checkExist", nullptr, checkExist, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "importFrom", nullptr, importFrom, nullptr, nullptr, nullptr, napi_default, nullptr },
     };
-    napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);
+    auto state = std::make_unique<CallbackState>();
+    NAPI_CALL(napi_add_env_cleanup_hook(env, CallbackState::cleanup, state.get()));
+    for (auto &property : desc) {
+        property.data = state.get();
+    }
+    state.release(); // The environment cleanup hook owns the state.
+    NAPI_CALL(napi_define_properties(env, exports, std::size(desc), desc));
     return exports;
 }
 EXTERN_C_END

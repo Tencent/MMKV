@@ -18,12 +18,14 @@
  * limitations under the License.
  */
 
+import callbackLifecycleTest from './CallbackLifecycle.test';
 import abilityTest from './Ability.test';
 import arrayBufferBoundsTest from './ArrayBufferBounds.test';
 import numericConversionsTest from './NumericConversions.test';
 import expireTimeTest from './ExpireTime.test';
 
 export default function testsuite() {
+  callbackLifecycleTest();
   abilityTest();
   arrayBufferBoundsTest();
   numericConversionsTest();

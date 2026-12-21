@@ -395,14 +395,14 @@ const string &MMKV::mmapID() const {
 }
 
 void MMKV::notifyContentChanged() {
-    if (g_handler) {
-        g_handler->onContentChangedByOuterProcess(m_mmapID);
+    if (mmkv::MMKVHandler *handler = g_handler) {
+        handler->onContentChangedByOuterProcess(m_mmapID);
     }
 }
 
 void MMKV::notifyContentLoaded() {
-    if (g_handler) {
-        g_handler->onMMKVContentLoadSuccessfully(m_mmapID);
+    if (mmkv::MMKVHandler *handler = g_handler) {
+        handler->onMMKVContentLoadSuccessfully(m_mmapID);
     }
 }
 
@@ -1920,15 +1920,15 @@ bool hasCrcSuffixCollision(const string &mmapID, const MMKVPath_t &rootDir) {
 }
 
 MMKVRecoverStrategic onMMKVCRCCheckFail(const string &mmapID) {
-    if (g_handler) {
-        return g_handler->onMMKVCRCCheckFail(mmapID);
+    if (mmkv::MMKVHandler *handler = g_handler) {
+        return handler->onMMKVCRCCheckFail(mmapID);
     }
     return OnErrorDiscard;
 }
 
 MMKVRecoverStrategic onMMKVFileLengthError(const string &mmapID) {
-    if (g_handler) {
-        return g_handler->onMMKVFileLengthError(mmapID);
+    if (mmkv::MMKVHandler *handler = g_handler) {
+        return handler->onMMKVFileLengthError(mmapID);
     }
     return OnErrorDiscard;
 }

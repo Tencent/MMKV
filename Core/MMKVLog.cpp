@@ -27,9 +27,9 @@
 MMKV_NAMESPACE_BEGIN
 
 #ifdef MMKV_DEBUG
-MMKVLogLevel g_currentLogLevel = MMKVLogDebug;
+decltype(g_currentLogLevel) g_currentLogLevel{MMKVLogDebug};
 #else
-MMKVLogLevel g_currentLogLevel = MMKVLogInfo;
+decltype(g_currentLogLevel) g_currentLogLevel{MMKVLogInfo};
 #endif
 
 #ifndef __FILE_NAME__
@@ -46,7 +46,7 @@ const char *_getFileName(const char *path) {
 }
 #endif
 
-mmkv::MMKVHandler *g_handler = nullptr;
+decltype(g_handler) g_handler{nullptr};
 
 MMKV_NAMESPACE_END
 
