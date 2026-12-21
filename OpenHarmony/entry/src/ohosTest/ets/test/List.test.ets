@@ -20,10 +20,12 @@
 
 import abilityTest from './Ability.test';
 import arrayBufferBoundsTest from './ArrayBufferBounds.test';
+import numericConversionsTest from './NumericConversions.test';
 import expireTimeTest from './ExpireTime.test';
 
 export default function testsuite() {
   abilityTest();
   arrayBufferBoundsTest();
+  numericConversionsTest();
   expireTimeTest();
 }

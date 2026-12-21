@@ -26,6 +26,7 @@ def main() -> None:
     source = (module / "src/main/cpp/native_bridge.cpp").read_text()
     callbacks = [
         extract_function(source, "static napi_value MMBufferToNValue(napi_env env, const MMBuffer &value)"),
+        extract_function(source, "template <typename T>\nstatic napi_value SetValue("),
         extract_function(source, "static napi_value encodeBytes("),
         extract_function(source, "template <typename T>\nnapi_value encodeArray("),
     ]

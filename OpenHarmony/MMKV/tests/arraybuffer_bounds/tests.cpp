@@ -59,9 +59,10 @@ static napi_value BoolToNValue(napi_env, bool value) {
     return &result;
 }
 
-static uint64_t NValueToUInt64(napi_env, napi_value value) {
+class MMKV;
+static MMKV *NValueToMMKV(napi_env, napi_value value) {
     CHECK(value && value->type == TestValueType::Handle);
-    return value->handle;
+    return reinterpret_cast<MMKV *>(value->handle);
 }
 
 static std::string NValueToString(napi_env, napi_value value) {
@@ -69,9 +70,12 @@ static std::string NValueToString(napi_env, napi_value value) {
     return value->text;
 }
 
-static uint32_t NValueToUInt32(napi_env, napi_value value) {
-    CHECK(value && value->type == TestValueType::Number);
-    return static_cast<uint32_t>(value->number);
+static bool NValueToNumber(napi_env, napi_value value, uint32_t &result) {
+    if (!value || value->type != TestValueType::Number || value->status != napi_ok) {
+        return false;
+    }
+    result = static_cast<uint32_t>(value->number);
+    return true;
 }
 
 static bool IsNValueUndefined(napi_env, napi_value value) {
@@ -166,6 +170,16 @@ static void exerciseEncoder(Encoder encode, size_t elementSize) {
         CHECK(kv.setCalls == callsBefore);
         CHECK(kv.stored == previous);
     };
+    info.args.push_back(&key);
+    reject();
+    info.args[5] = &expiration;
+    expiration.status = napi_invalid_arg;
+    reject();
+    expiration.status = napi_ok;
+    expiration.number = 0;
+    CHECK(call());
+    CHECK(kv.usedExpiration);
+    info.args.resize(5);
     for (double bad : {-1.0, 0.5, std::numeric_limits<double>::quiet_NaN(),
                        std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
                        4294967296.0, 4294967297.0, 4294967295.0}) {
