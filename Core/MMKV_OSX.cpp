@@ -309,29 +309,26 @@ bool MMKV::set(NSObject<NSCoding> *__unsafe_unretained obj, MMKVKey_t key, uint3
         // avoid memory copying
         if (mmkv_likely(!m_enableKeyExpire)) {
             return setDataForKey(MMBuffer(tmpData, MMBufferNoCopy), key, true);
-        } else {
-            MMBuffer data(tmpData, MMBufferNoCopy);
-            if (data.length() > 0) {
-                if (data.length() > numeric_limits<uint32_t>::max()) {
-                    MMKVError("[%s] reject value too large to encode: %zu", m_mmapID.c_str(), data.length());
-                    return false;
-                }
-                auto dataLength = static_cast<uint32_t>(data.length());
-                uint64_t encodedLength =
-                    static_cast<uint64_t>(dataLength) + pbRawVarint32Size(dataLength) + Fixed32Size;
-                if (encodedLength > numeric_limits<uint32_t>::max()) {
-                    MMKVError("[%s] reject expiring value too large to encode: %zu", m_mmapID.c_str(), data.length());
-                    return false;
-                }
-                auto tmp = MMBuffer(static_cast<size_t>(encodedLength));
-                CodedOutputData output(tmp.getPtr(), tmp.length());
-                output.writeData(data);
-                auto time = (expireDuration != ExpireNever) ? safeExpirationPlusCurrentTime(expireDuration) : ExpireNever;
-                output.writeRawLittleEndian32(UInt32ToInt32(time));
-                data = std::move(tmp);
-            }
-            return setDataForKey(std::move(data), key);
         }
+
+        // Empty NSData can have a null bytes pointer. Still encode its zero length and expiration.
+        auto data = tmpData.length ? MMBuffer(tmpData, MMBufferNoCopy) : MMBuffer();
+        if (data.length() > numeric_limits<uint32_t>::max()) {
+            MMKVError("[%s] reject value too large to encode: %zu", m_mmapID.c_str(), data.length());
+            return false;
+        }
+        auto dataLength = static_cast<uint32_t>(data.length());
+        uint64_t encodedLength = static_cast<uint64_t>(dataLength) + pbRawVarint32Size(dataLength) + Fixed32Size;
+        if (encodedLength > numeric_limits<uint32_t>::max()) {
+            MMKVError("[%s] reject expiring value too large to encode: %zu", m_mmapID.c_str(), data.length());
+            return false;
+        }
+        auto tmp = MMBuffer(static_cast<size_t>(encodedLength));
+        CodedOutputData output(tmp.getPtr(), tmp.length());
+        output.writeData(data);
+        auto time = (expireDuration != ExpireNever) ? safeExpirationPlusCurrentTime(expireDuration) : ExpireNever;
+        output.writeRawLittleEndian32(UInt32ToInt32(time));
+        return setDataForKey(std::move(tmp), key);
     } else if ([obj isKindOfClass:NSDate.class]) {
         NSDate *oDate = (NSDate *) obj;
         double time = oDate.timeIntervalSince1970;

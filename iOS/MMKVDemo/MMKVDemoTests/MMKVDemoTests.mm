@@ -583,6 +583,30 @@ using namespace std;
     [kv clearAll];
 }
 
+- (void)testEmptyValuesWithExpiration {
+    NSString *mmapID = [@"empty_expiration_" stringByAppendingString:NSUUID.UUID.UUIDString];
+    MMKV *kv = [MMKV mmkvWithID:mmapID];
+    XCTAssertTrue([kv enableAutoKeyExpire:60]);
+    XCTAssertTrue([kv setString:@"old" forKey:@"string" expireDuration:MMKVExpireNever]);
+    XCTAssertTrue([kv setData:[@"old" dataUsingEncoding:NSUTF8StringEncoding] forKey:@"data"]);
+
+    uint32_t before = (uint32_t) NSDate.date.timeIntervalSince1970;
+    XCTAssertTrue([kv setString:@"" forKey:@"string"]);
+    XCTAssertTrue([kv setData:[NSData data] forKey:@"data" expireDuration:MMKVExpireNever]);
+    uint32_t after = (uint32_t) NSDate.date.timeIntervalSince1970;
+
+    [kv clearMemoryCache];
+    XCTAssertEqualObjects([kv getStringForKey:@"string"], @"");
+    XCTAssertEqualObjects([kv getDataForKey:@"data"], [NSData data]);
+    uint32_t expiration = [kv getExpireTimeForKey:@"string"];
+    XCTAssertGreaterThanOrEqual(expiration, before + 60);
+    XCTAssertLessThanOrEqual(expiration, after + 60);
+    XCTAssertEqual([kv getExpireTimeForKey:@"data"], (uint32_t) MMKVExpireNever);
+
+    [kv close];
+    XCTAssertTrue([MMKV removeStorage:mmapID rootPath:nil]);
+}
+
 - (void)testGetExpireTimeForKey {
     NSString *mmapID = [@"expire_time_" stringByAppendingString:NSUUID.UUID.UUIDString];
     MMKV *kv = [MMKV mmkvWithID:mmapID];
