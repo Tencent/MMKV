@@ -134,21 +134,103 @@ func TestSetBytesEmpty(t *testing.T) {
 	kv := MMKVWithIDAndConfig("set_bytes_empty", Config{RootPath: rootDir})
 	defer kv.Close()
 
-	for _, value := range [][]byte{{}, nil} {
-		if !kv.SetBytes(value, "empty") {
-			t.Fatal("SetBytes(empty) failed")
+	// Overwrite non-empty values with empty bytes, "", and a zero-length substring.
+	nonEmpty := []byte("old")
+	if !kv.SetBytes(nonEmpty, "bytes") || !kv.SetString("old", "str") || !kv.SetString("old", "substr") {
+		t.Fatal("failed to seed non-empty values")
+	}
+	if !kv.SetBytes([]byte{}, "bytes") {
+		t.Fatal("SetBytes([]byte{}) failed")
+	}
+	if !kv.SetString("", "str") {
+		t.Fatal("SetString(\"\") failed")
+	}
+	if !kv.SetString("x"[0:0], "substr") {
+		t.Fatal("SetString(\"x\"[0:0]) failed")
+	}
+
+	// nil []byte removes existing keys and is a no-op returning true for missing keys.
+	if !kv.SetBytes(nonEmpty, "removed") {
+		t.Fatal("failed to seed key for nil removal")
+	}
+	if !kv.SetBytes(nil, "removed") {
+		t.Fatal("SetBytes(nil) failed for existing key")
+	}
+	if !kv.SetBytes(nil, "missing") {
+		t.Fatal("SetBytes(nil) failed for missing key")
+	}
+
+	kv.ClearMemoryCache()
+	if !kv.Contains("bytes") || len(kv.GetBytes("bytes")) != 0 {
+		t.Fatalf("bytes after reload: contains=%v value=%v, want empty value", kv.Contains("bytes"), kv.GetBytes("bytes"))
+	}
+	for _, key := range []string{"str", "substr"} {
+		if !kv.Contains(key) || kv.GetString(key) != "" {
+			t.Fatalf("%s after reload: contains=%v value=%q, want empty string", key, kv.Contains(key), kv.GetString(key))
 		}
-		if !kv.Contains("empty") {
-			t.Fatal("empty value was not stored")
+	}
+	if kv.Contains("removed") || kv.Contains("missing") {
+		t.Fatalf("nil removal failed: removed=%v missing=%v", kv.Contains("removed"), kv.Contains("missing"))
+	}
+
+	// Expiration enabled: empty values store expiration metadata; nil removes the key.
+	if !kv.EnableAutoKeyExpire(60) {
+		t.Fatal("EnableAutoKeyExpire failed")
+	}
+	if !kv.SetBytesExpire(nonEmpty, "exp_bytes_default", MMKV_Expire_Never) ||
+		!kv.SetBytes(nonEmpty, "exp_bytes_never") ||
+		!kv.SetStringExpire("old", "exp_str_default", MMKV_Expire_Never) ||
+		!kv.SetString("old", "exp_str_never") ||
+		!kv.SetBytes(nonEmpty, "exp_removed") {
+		t.Fatal("failed to seed expiring values")
+	}
+
+	before := uint32(time.Now().Unix())
+	if !kv.SetBytes([]byte{}, "exp_bytes_default") ||
+		!kv.SetBytesExpire([]byte{}, "exp_bytes_never", MMKV_Expire_Never) ||
+		!kv.SetString("", "exp_str_default") ||
+		!kv.SetStringExpire("", "exp_str_never", MMKV_Expire_Never) ||
+		!kv.SetBytesExpire([]byte{}, "exp_bytes_ttl", 1) {
+		t.Fatal("failed to store empty values with expiration enabled")
+	}
+	after := uint32(time.Now().Unix())
+	if !kv.SetBytesExpire(nil, "exp_removed", 60) {
+		t.Fatal("SetBytesExpire(nil) failed")
+	}
+
+	kv.ClearMemoryCache()
+	for _, key := range []string{"exp_bytes_default", "exp_str_default"} {
+		if !kv.Contains(key) {
+			t.Fatalf("%s was not stored", key)
 		}
-		if got := kv.GetBytes("empty"); len(got) != 0 {
-			t.Fatalf("GetBytes = %v, want empty", got)
+		if got := kv.GetExpireTimeForKey(key); got < before+60 || got > after+60 {
+			t.Fatalf("GetExpireTimeForKey(%q) = %d, want [%d, %d]", key, got, before+60, after+60)
 		}
-		if !kv.SetBytesExpire(value, "empty_expire", 0) {
-			t.Fatal("SetBytesExpire(empty) failed")
+	}
+	for _, key := range []string{"exp_bytes_never", "exp_str_never"} {
+		if !kv.Contains(key) {
+			t.Fatalf("%s was not stored", key)
 		}
-		if !kv.Contains("empty_expire") {
-			t.Fatal("empty value with expire was not stored")
+		if got := kv.GetExpireTimeForKey(key); got != 0 {
+			t.Fatalf("GetExpireTimeForKey(%q) = %d, want 0", key, got)
 		}
+	}
+	if len(kv.GetBytes("exp_bytes_default")) != 0 || len(kv.GetBytes("exp_bytes_never")) != 0 {
+		t.Fatal("expected empty byte slices after reload")
+	}
+	if kv.GetString("exp_str_default") != "" || kv.GetString("exp_str_never") != "" {
+		t.Fatal("expected empty strings after reload")
+	}
+	if kv.Contains("exp_removed") || kv.GetExpireTimeForKey("exp_removed") != 0 {
+		t.Fatal("SetBytesExpire(nil) did not remove key and expiration")
+	}
+
+	expires := kv.GetExpireTimeForKey("exp_bytes_ttl")
+	if expires == 0 {
+		t.Fatal("exp_bytes_ttl missing expiration timestamp")
+	}
+	time.Sleep(time.Until(time.Unix(int64(expires), 0)) + 100*time.Millisecond)
+	if kv.Contains("exp_bytes_ttl") {
+		t.Fatal("exp_bytes_ttl should have expired")
 	}
 }

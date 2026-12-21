@@ -236,13 +236,15 @@ type MMKV interface {
 	GetFloat64(key string) float64
 	GetFloat64WithDefault(key string, defaultValue float64) float64
 
-	// SetString string value should be utf-8 encoded
+	// SetString string value should be utf-8 encoded; an empty string ("") stores an empty value.
 	SetString(value string, key string) bool
 	SetStringExpire(value string, key string, expireDuration uint32) bool
 	GetString(key string) string
 	// GetStringBuffer get C memory directly (without memcpy), much more efferent for large value
 	GetStringBuffer(key string) MMBuffer
 
+	// SetBytes stores value under key. A non-nil empty slice ([]byte{}) stores an empty value;
+	// a nil slice removes the key.
 	SetBytes(value []byte, key string) bool
 	SetBytesExpire(value []byte, key string, expireDuration uint32) bool
 	GetBytes(key string) []byte
@@ -634,14 +636,36 @@ func (kv ctorMMKV) GetFloat64WithDefault(key string, defaultValue float64) float
 	return float64(value)
 }
 
+// emptyValueByte provides a non-nil pointer for empty (non-nil) strings and byte slices
+// without allocating on the heap per call. encodeBytes/encodeBytes_v2 treat a null pointer
+// as "remove the key", whereas a non-nil pointer with length 0 stores an empty value.
+var emptyValueByte byte
+
+func wrapStringValue(value string) C.GoStringWrap_t {
+	if len(value) == 0 {
+		return C.wrapGoByteSlice(unsafe.Pointer(&emptyValueByte), 0)
+	}
+	return C.wrapGoString(value)
+}
+
+func wrapBytesValue(value []byte) C.GoStringWrap_t {
+	if value == nil {
+		return C.GoStringWrapNil()
+	}
+	if len(value) == 0 {
+		return C.wrapGoByteSlice(unsafe.Pointer(&emptyValueByte), 0)
+	}
+	return C.wrapGoByteSlice(unsafe.Pointer(&value[0]), C.size_t(len(value)))
+}
+
 func (kv ctorMMKV) SetString(value string, key string) bool {
-	cValue := C.wrapGoString(value)
+	cValue := wrapStringValue(value)
 	ret := C.encodeBytes(unsafe.Pointer(kv), C.wrapGoString(key), cValue)
 	return bool(ret)
 }
 
 func (kv ctorMMKV) SetStringExpire(value string, key string, expireDuration uint32) bool {
-	cValue := C.wrapGoString(value)
+	cValue := wrapStringValue(value)
 	ret := C.encodeBytes_v2(unsafe.Pointer(kv), C.wrapGoString(key), cValue, C.uint32_t(expireDuration))
 	return bool(ret)
 }
@@ -660,25 +684,14 @@ func (kv ctorMMKV) GetStringBuffer(key string) MMBuffer {
 	return kv.GetBytesBuffer(key)
 }
 
-// byteSlicePtr returns a pointer that is safe to hand to cgo even when the
-// slice is empty. encodeBytes treats a null pointer as "remove the key", so an
-// empty slice must still map to a non-nil pointer.
-func byteSlicePtr(value []byte) unsafe.Pointer {
-	if len(value) == 0 {
-		var placeholder byte
-		return unsafe.Pointer(&placeholder)
-	}
-	return unsafe.Pointer(&value[0])
-}
-
 func (kv ctorMMKV) SetBytes(value []byte, key string) bool {
-	cValue := C.wrapGoByteSlice(byteSlicePtr(value), C.size_t(len(value)))
+	cValue := wrapBytesValue(value)
 	ret := C.encodeBytes(unsafe.Pointer(kv), C.wrapGoString(key), cValue)
 	return bool(ret)
 }
 
 func (kv ctorMMKV) SetBytesExpire(value []byte, key string, expireDuration uint32) bool {
-	cValue := C.wrapGoByteSlice(byteSlicePtr(value), C.size_t(len(value)))
+	cValue := wrapBytesValue(value)
 	ret := C.encodeBytes_v2(unsafe.Pointer(kv), C.wrapGoString(key), cValue, C.uint32_t(expireDuration))
 	return bool(ret)
 }
