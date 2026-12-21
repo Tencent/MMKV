@@ -390,9 +390,17 @@ static std::tuple<bool, bool, bool> initCallbacks(napi_env env, napi_value callb
         }
         hasCallback = true;
 
+        if (g_callbackInfo.callbacks[index]) {
+            napi_delete_reference(env, g_callbackInfo.callbacks[index]);
+            g_callbackInfo.callbacks[index] = nullptr;
+        }
         napi_create_reference(env, callback, 1, &g_callbackInfo.callbacks[index]);
     }
     if (hasCallback) {
+        if (g_callbackInfo.handlerRef) {
+            napi_delete_reference(env, g_callbackInfo.handlerRef);
+            g_callbackInfo.handlerRef = nullptr;
+        }
         napi_create_reference(env, callbackArg, 1, &g_callbackInfo.handlerRef);
     }
 
