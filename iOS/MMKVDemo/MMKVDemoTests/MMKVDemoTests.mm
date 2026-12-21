@@ -284,6 +284,36 @@ using namespace std;
     XCTAssertEqualObjects(value, nil);
 }
 
+- (void)testObjectGettersHasValue {
+    XCTAssertTrue([mmkv setString:@"string" forKey:@"hasValueString"]);
+    XCTAssertTrue([mmkv setDate:[NSDate date] forKey:@"hasValueDate"]);
+    XCTAssertTrue([mmkv setData:[@"data" dataUsingEncoding:NSUTF8StringEncoding] forKey:@"hasValueData"]);
+
+    BOOL hasValue = NO;
+    XCTAssertNotNil([mmkv getStringForKey:@"hasValueString" defaultValue:nil hasValue:&hasValue]);
+    XCTAssertTrue(hasValue);
+    hasValue = NO;
+    XCTAssertNotNil([mmkv getDateForKey:@"hasValueDate" defaultValue:nil hasValue:&hasValue]);
+    XCTAssertTrue(hasValue);
+    hasValue = NO;
+    XCTAssertNotNil([mmkv getDataForKey:@"hasValueData" defaultValue:nil hasValue:&hasValue]);
+    XCTAssertTrue(hasValue);
+
+    hasValue = YES;
+    XCTAssertNil([mmkv getStringForKey:KeyNotExist defaultValue:nil hasValue:&hasValue]);
+    XCTAssertFalse(hasValue);
+    hasValue = YES;
+    XCTAssertNil([mmkv getDateForKey:KeyNotExist defaultValue:nil hasValue:&hasValue]);
+    XCTAssertFalse(hasValue);
+    hasValue = YES;
+    XCTAssertNil([mmkv getDataForKey:KeyNotExist defaultValue:nil hasValue:&hasValue]);
+    XCTAssertFalse(hasValue);
+
+    hasValue = YES;
+    XCTAssertNil([mmkv getStringForKey:@"" defaultValue:nil hasValue:&hasValue]);
+    XCTAssertFalse(hasValue);
+}
+
 - (void)testNSDictionary {
     NSDictionary *dic = @{@"key1" : @"value1",
                           @"key2" : @(2)};
