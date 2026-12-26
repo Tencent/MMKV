@@ -67,6 +67,24 @@ extern unordered_map<string, MMKV *> *g_instanceDic;
 MMKV_NAMESPACE_BEGIN
 
 void MMKV::loadFromFile() {
+    // other processes might write while we're waiting for the exclusive lock, load again if they did
+    auto reloadIfChanged = [this] {
+        if (!isMultiProcess() || !m_metaFile->isFileValid()) {
+            return false;
+        }
+        MMKVMetaInfo metaInfo;
+        metaInfo.read(m_metaFile->getMemory());
+        if (m_metaInfo->m_sequence == metaInfo.m_sequence && m_metaInfo->m_crcDigest == metaInfo.m_crcDigest &&
+            m_metaInfo->m_actualSize == metaInfo.m_actualSize) {
+            return false;
+        }
+        // clearMemoryCache() does nothing while this is set
+        m_needLoadFromFile = false;
+        clearMemoryCache();
+        checkLoadData();
+        return true;
+    };
+
     m_needRotateIVOnFirstWrite = false;
     loadMetaInfoAndCheck();
 #ifndef MMKV_DISABLE_CRYPT
@@ -133,6 +151,10 @@ void MMKV::loadFromFile() {
                 needFullWriteback = true;
             }
             if (needFullWriteback && !isReadOnly()) {
+                SCOPED_LOCK(m_exclusiveProcessLock);
+                if (reloadIfChanged()) {
+                    return;
+                }
                 fullWriteback();
             }
 #ifndef MMKV_DISABLE_CRYPT
@@ -143,6 +165,9 @@ void MMKV::loadFromFile() {
         } else {
             // file not valid or empty, discard everything
             SCOPED_LOCK(m_exclusiveProcessLock);
+            if (reloadIfChanged()) {
+                return;
+            }
 
             auto dataOffset = std::min<size_t>(fileSize, Fixed32Size);
             m_output = new CodedOutputData(ptr + dataOffset, fileSize - dataOffset);
