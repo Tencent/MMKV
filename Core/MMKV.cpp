@@ -1208,9 +1208,12 @@ size_t MMKV::count(bool filterExpire) {
 
     if (mmkv_unlikely(filterExpire && m_enableKeyExpire)) {
         if (isReadOnly()) {
+            SCOPED_LOCK(m_sharedProcessLock);
+            checkLoadData();
             filterExpiredKeys();
         } else {
             SCOPED_LOCK(m_exclusiveProcessLock);
+            checkLoadData();
             fullWriteback(nullptr, true);
         }
     }
@@ -1257,9 +1260,12 @@ vector<string> MMKV::allKeys(bool filterExpire) {
 
     if (mmkv_unlikely(filterExpire && m_enableKeyExpire)) {
         if (isReadOnly()) {
+            SCOPED_LOCK(m_sharedProcessLock);
+            checkLoadData();
             filterExpiredKeys();
         } else {
             SCOPED_LOCK(m_exclusiveProcessLock);
+            checkLoadData();
             fullWriteback(nullptr, true);
         }
     }

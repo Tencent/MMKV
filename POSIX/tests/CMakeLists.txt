@@ -26,10 +26,10 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME TestNameSpace COMMAND TestNameSpace)
 endif()
 
-# This regression uses GNU-compatible linker wrapping of time().
+# This regression uses GNU-compatible linker wrapping of time() and flock().
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(TestKeyExpiration TestKeyExpiration.cpp)
-    target_link_libraries(TestKeyExpiration core pthread "-Wl,--wrap=time")
+    target_link_libraries(TestKeyExpiration core pthread "-Wl,--wrap=time,--wrap=flock")
     set_target_properties(TestKeyExpiration PROPERTIES CXX_STANDARD 20)
     add_test(NAME TestKeyExpiration COMMAND TestKeyExpiration)
 endif()

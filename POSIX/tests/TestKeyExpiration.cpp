@@ -28,6 +28,8 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <sys/file.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
 
@@ -41,6 +43,20 @@ extern "C" std::time_t __wrap_time(std::time_t *result) {
         *result = now;
     }
     return now;
+}
+
+// Runs once, right after this process lets go of its file lock.
+static void (*afterUnlock)() = nullptr;
+static int unlocksToSkip = 0;
+extern "C" int __real_flock(int fd, int operation);
+extern "C" int __wrap_flock(int fd, int operation) {
+    const auto result = __real_flock(fd, operation);
+    if (operation == LOCK_UN && afterUnlock && unlocksToSkip-- == 0) {
+        auto callback = afterUnlock;
+        afterUnlock = nullptr;
+        callback();
+    }
+    return result;
 }
 
 static void require(bool condition, const char *message) {
@@ -165,6 +181,76 @@ static void testWithoutExpiration() {
     kv->close();
 }
 
+static pid_t writer = -1;
+static int writerPipe[2];
+
+// Let the other process write, and wait until it's done.
+static void runWriter() {
+    int status = 0;
+    require(write(writerPipe[1], "x", 1) == 1, "cannot start writer");
+    require(waitpid(writer, &status, 0) == writer, "cannot wait for writer");
+    require(WIFEXITED(status) && WEXITSTATUS(status) == 0, "writer failed");
+}
+
+// Another process writes as soon as count()/allKeys() let go of the lock: after they have loaded the store, or the next
+// time, which has to be after the cleanup.
+static void testWriteAroundCleanup(bool encrypted, bool readOnly, bool useCount, int unlockIndex) {
+    now += 100;
+    const std::string id = "write-around-cleanup-" + std::to_string(encrypted) + std::to_string(readOnly) +
+                           std::to_string(useCount) + std::to_string(unlockIndex);
+    const std::string cryptKey = "expiration-test";
+    const auto *key = encrypted ? &cryptKey : nullptr;
+    // Wherever an outdated offset points to inside this value, it reads as an expired time.
+    const std::string value(256, '\1');
+    require(pipe(writerPipe) == 0, "cannot create pipe");
+    // Fork before opening the store, so that each process has its own file lock.
+    writer = fork();
+    require(writer >= 0, "cannot fork writer");
+    if (writer == 0) {
+        close(writerPipe[1]);
+        char start;
+        auto *kv = read(writerPipe[0], &start, 1) == 1 ? MMKV::mmkvWithID(id, MMKV_MULTI_PROCESS, key) : nullptr;
+        // Removing two keys moves the others to a new place in the file.
+        _exit(kv && kv->removeValuesForKeys({"expired", "removed"}) && kv->set("saved", "other-process", 0) ? 0 : 1);
+    }
+    close(writerPipe[0]);
+
+    auto *kv = MMKV::mmkvWithID(id, MMKV_MULTI_PROCESS, key);
+    require(kv != nullptr, "cannot open shared MMKV");
+    require(kv->enableAutoKeyExpire(), "cannot enable shared expiration");
+    require(kv->set("short", "expired", 1), "cannot write short-lived key");
+    for (const auto *name : {"removed", "permanent", "permanent-2"}) {
+        require(kv->set(value, name, 0), "cannot write permanent key");
+    }
+    if (readOnly) {
+        kv->close();
+        kv = MMKV::mmkvWithID(id, static_cast<MMKVMode>(MMKV_MULTI_PROCESS | MMKV_READ_ONLY), key);
+        require(kv != nullptr && kv->isReadOnly(), "cannot reopen read-only");
+        require(kv->count() == 4, "cannot load read-only");
+    }
+    now += 2;
+    unlocksToSkip = unlockIndex;
+    afterUnlock = runWriter;
+    const auto count = useCount ? kv->count(true) : kv->allKeys(true).size();
+    require(!afterUnlock, "cleanup did not lock the store");
+    close(writerPipe[1]);
+    for (bool reopen : {false, true}) {
+        if (reopen) {
+            kv->close();
+            kv = MMKV::mmkvWithID(id, MMKV_MULTI_PROCESS, key);
+            require(kv != nullptr, "cannot reopen shared MMKV");
+        }
+        std::string actual;
+        require(kv->getString("other-process", actual) && actual == "saved", "cleanup lost another process's write");
+        for (const auto *name : {"permanent", "permanent-2"}) {
+            require(kv->getString(name, actual) && actual == value, "cleanup lost a permanent key");
+        }
+        require(!kv->containsKey("expired"), "cleanup kept an expired key");
+    }
+    require(count == 3, readOnly ? "read-only cleanup used old data" : "cleanup missed another process's write");
+    kv->close();
+}
+
 int main() {
     char root[] = "mmkv-expiration-XXXXXX";
     if (!mkdtemp(root)) {
@@ -181,6 +267,13 @@ int main() {
             }
 #endif
             testCompletedWritebackFastPath(encrypted);
+            for (bool readOnly : {true, false}) {
+                for (bool useCount : {false, true}) {
+                    for (int unlockIndex : {0, 1}) {
+                        testWriteAroundCleanup(encrypted, readOnly, useCount, unlockIndex);
+                    }
+                }
+            }
             for (bool countFirst : {false, true}) {
                 for (bool allExpire : {false, true}) {
                     for (int reopenMode : {0, 1, 2}) {
