@@ -1676,6 +1676,8 @@ void MMKV::trim() {
 
     MMKVInfo("trimming %s from %zu to %zu, actualSize %zu", m_mmapID.c_str(), oldSize, fileSize, m_actualSize);
 
+    // fullWriteback() might have nothing to do, make sure other processes reload the shrunk file
+    writeActualSize(m_actualSize, m_crcDigest, nullptr, IncreaseSequence);
     if (!m_file->truncate(fileSize)) {
         syncOutputAfterTruncateFailure();
         return;

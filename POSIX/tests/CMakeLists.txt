@@ -24,6 +24,12 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(TestNameSpace core pthread)
     set_target_properties(TestNameSpace PROPERTIES CXX_STANDARD 20)
     add_test(NAME TestNameSpace COMMAND TestNameSpace)
+
+    add_executable(TestTrim TestTrim.cpp)
+    target_compile_definitions(TestTrim PRIVATE FORCE_POSIX)
+    target_link_libraries(TestTrim core pthread)
+    set_target_properties(TestTrim PROPERTIES CXX_STANDARD 20)
+    add_test(NAME TestTrim COMMAND TestTrim)
 endif()
 
 # This regression uses GNU-compatible linker wrapping of time().
