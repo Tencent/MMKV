@@ -233,16 +233,24 @@ void MemoryFile::reloadFromFile(size_t expectedCapacity) {
         InterProcessLock lock(&fileLock, SharedLockType);
         SCOPED_LOCK(&lock);
 
-        mmkv::getFileSize(m_diskFile.getFd(), m_size);
         size_t expectedSize = std::max<size_t>(DEFAULT_MMAP_SIZE, roundUp<size_t>(expectedCapacity, DEFAULT_MMAP_SIZE));
+        auto needRoundUp = [&] {
+            mmkv::getFileSize(m_diskFile.getFd(), m_size);
+            return !m_readOnly && (m_size < expectedSize || (m_size % DEFAULT_MMAP_SIZE != 0));
+        };
         // round up to (n * pagesize)
-        if (!m_readOnly && (m_size < expectedSize || (m_size % DEFAULT_MMAP_SIZE != 0))) {
+        if (needRoundUp()) {
             InterProcessLock exclusiveLock(&fileLock, ExclusiveLockType);
             SCOPED_LOCK(&exclusiveLock);
 
-            size_t roundSize = ((m_size / DEFAULT_MMAP_SIZE) + 1) * DEFAULT_MMAP_SIZE;;
-            roundSize = std::max<size_t>(expectedSize, roundSize);
-            truncate(roundSize, &fileLock);
+            // another process might have done it while we're waiting for the lock
+            if (needRoundUp()) {
+                size_t roundSize = ((m_size / DEFAULT_MMAP_SIZE) + 1) * DEFAULT_MMAP_SIZE;;
+                roundSize = std::max<size_t>(expectedSize, roundSize);
+                truncate(roundSize, &fileLock);
+            } else {
+                mmapOrCleanup(&fileLock);
+            }
         } else {
             mmapOrCleanup(&fileLock);
         }
