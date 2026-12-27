@@ -2132,6 +2132,7 @@ bool MMKV::disableAutoKeyExpire() {
     }
 
     MMKVVector vec;
+    const auto now = getCurrentTimeInSecond();
     auto packKeyValue = [&](auto &key, const MMBuffer &value) {
         assert(value.length() >= Fixed32Size);
         if (value.length() < Fixed32Size) {
@@ -2142,9 +2143,21 @@ bool MMKV::disableAutoKeyExpire() {
 #endif
             return;
         }
-        MMBuffer data(value.length() - Fixed32Size);
+        const auto newLength = value.length() - Fixed32Size;
+        uint32_t expireTime = 0;
+        memcpy(&expireTime, (const uint8_t *) value.getPtr() + newLength, sizeof(expireTime));
+        if (expireTime != ExpireNever && expireTime <= now) {
+            // Drop keys that are already due instead of turning them into permanent ones.
+#ifdef MMKV_APPLE
+            MMKVInfo("deleting expired key [%@] in mmkv [%s], due date %u", key, m_mmapID.c_str(), expireTime);
+#else
+            MMKVInfo("deleting expired key [%s] in mmkv [%s], due date %u", key.data(), m_mmapID.c_str(), expireTime);
+#endif
+            return;
+        }
+        MMBuffer data(newLength);
         auto ptr = (uint8_t *) data.getPtr();
-        memcpy(ptr, value.getPtr(), value.length() - Fixed32Size);
+        memcpy(ptr, value.getPtr(), newLength);
         vec.emplace_back(key, std::move(data));
     };
 
