@@ -1563,10 +1563,26 @@ static bool isValidRestoreSource(const MMKVPath_t &srcPath) {
            srcCRCFile.getActualFileSize() >= sizeof(MMKVMetaInfo);
 }
 
+// The file might have got smaller, so other processes have to load it again even if nothing else has changed.
+static void restoreMetaInfo(MemoryFile &srcCRCFile, MemoryFile &dstCRCFile) {
+    MMKVMetaInfo oldInfo, metaInfo;
+    oldInfo.read(dstCRCFile.getMemory());
+    metaInfo.read(srcCRCFile.getMemory());
+    metaInfo.m_sequence = oldInfo.m_sequence + 1;
+    metaInfo.write(dstCRCFile.getMemory());
+}
+
 static bool restoreOneFromDirectoryByFilePath(const string &mmapKey, const MMKVPath_t &srcPath, const MMKVPath_t &dstPath) {
+    auto srcCRCPath = srcPath + CRC_SUFFIX;
     auto dstCRCPath = dstPath + CRC_SUFFIX;
-    File dstCRCFile(std::move(dstCRCPath), OpenFlag::ReadWrite | OpenFlag::Create);
-    if (!dstCRCFile.isFileValid()) {
+#ifndef MMKV_ANDROID
+    MemoryFile srcCRCFile(srcCRCPath, 0, true);
+    MemoryFile dstCRCFile(dstCRCPath, 0);
+#else
+    MemoryFile srcCRCFile(srcCRCPath, MMFILE_TYPE_FILE, 0, true);
+    MemoryFile dstCRCFile(dstCRCPath, MMFILE_TYPE_FILE, 0);
+#endif
+    if (!srcCRCFile.isFileValid() || srcCRCFile.getFileSize() < sizeof(MMKVMetaInfo) || !dstCRCFile.isFileValid()) {
         return false;
     }
 
@@ -1579,10 +1595,11 @@ static bool restoreOneFromDirectoryByFilePath(const string &mmapKey, const MMKVP
         InterProcessLock lock(&fileLock, ExclusiveLockType);
         SCOPED_LOCK(&lock);
 
-        ret = copyFileContent(srcPath, dstPath);
+        // don't empty the file first, other processes might have it open and the copy might fail
+        File dstFile(dstPath, OpenFlag::ReadWrite | OpenFlag::Create);
+        ret = dstFile.isFileValid() && copyFileContent(srcPath, dstFile.getFd());
         if (ret) {
-            auto srcCRCPath = srcPath + CRC_SUFFIX;
-            ret = copyFileContent(srcCRCPath, dstCRCFile.getFd());
+            restoreMetaInfo(srcCRCFile, dstCRCFile);
         }
         MMKVInfo("finish restore one mmkv[%s]", mmapKey.c_str());
     }
@@ -1648,7 +1665,7 @@ bool MMKV::restoreOneFromDirectory(const string &mmapKey, const MMKVPath_t &srcP
         auto ret = copyFileContent(srcPath, kv->m_file->getFd());
         kv->m_file->cleanMayflyFD();
         if (ret) {
-            memcpy(kv->m_metaFile->getMemory(), srcCRCFile.getMemory(), sizeof(MMKVMetaInfo));
+            restoreMetaInfo(srcCRCFile, *kv->m_metaFile);
         }
 
         // reload data after restore
