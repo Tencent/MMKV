@@ -208,6 +208,29 @@ void testBytes(MMKV *mmkv) {
     printf("test bytes: passed\n");
 }
 
+#ifdef MMKV_HAS_CPP20
+template <typename T>
+static void testVectorReuse(MMKV *mmkv, const vector<T> &expected) {
+    const string key = "vector_reuse";
+    auto ret = mmkv->set(expected, key);
+    assert(ret);
+
+    vector<T> value;
+    ret = mmkv->getVector(key, value);
+    assert(ret && value == expected);
+    ret = mmkv->getVector(KeyNotExist, value);
+    assert(!ret && value == expected);
+    ret = mmkv->getVector(key, value);
+    assert(ret && value == expected);
+
+    ret = mmkv->set(vector<T>{}, key);
+    assert(ret);
+    ret = mmkv->getVector(key, value);
+    assert(ret && value.empty());
+    mmkv->removeValueForKey(key);
+}
+#endif
+
 void testVector(MMKV *mmkv) {
     vector<string> v = {"1", "0", "2", "4"};
     auto ret = mmkv->set(v, "vector");
@@ -216,6 +239,16 @@ void testVector(MMKV *mmkv) {
     vector<string> value;
     ret = mmkv->getVector("vector", value);
     assert(ret && value == v);
+
+#ifdef MMKV_HAS_CPP20
+    testVectorReuse<bool>(mmkv, {true, false});
+    testVectorReuse<int32_t>(mmkv, {-1, 2});
+    testVectorReuse<uint32_t>(mmkv, {0, 128});
+    testVectorReuse<int64_t>(mmkv, {-3, 4});
+    testVectorReuse<uint64_t>(mmkv, {5, 6});
+    testVectorReuse<float>(mmkv, {1.5f, -2.5f});
+    testVectorReuse<double>(mmkv, {3.5, -4.5});
+#endif
 
     printf("test vector: passed\n");
 }

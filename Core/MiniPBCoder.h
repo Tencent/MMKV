@@ -130,6 +130,8 @@ public:
     template <typename T>
     static bool decodeVector(const MMBuffer &oData, std::vector<T> &result) {
         MiniPBCoder oCoder(&oData);
+        // Each primitive decoder appends elements to the output vector.
+        result.clear();
         return oCoder.decodeOneVector(result);
     }
 #if defined(MMKV_APPLE) && defined(__OBJC__)
