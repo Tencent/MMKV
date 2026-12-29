@@ -128,6 +128,12 @@ bool MemoryFile::truncate(size_t size, FileLock *fileLock) {
     }
 
     auto oldSize = m_size;
+    // another process might have made the file larger than we know, don't cut it when we need more space, also if we fail
+    size_t actualSize = oldSize;
+    mmkv::getFileSize(m_diskFile.getFd(), actualSize);
+    if (size > oldSize) {
+        size = std::max(size, actualSize);
+    }
     m_size = size;
     // round up to (n * pagesize)
     if (m_size < DEFAULT_MMAP_SIZE || (m_size % DEFAULT_MMAP_SIZE != 0)) {
@@ -158,8 +164,8 @@ bool MemoryFile::truncate(size_t size, FileLock *fileLock) {
         }
         return false;
     }
-    if (m_size > oldSize) {
-        if (!zeroFillFile(m_diskFile.getFd(), oldSize, m_size - oldSize)) {
+    if (m_size > actualSize) {
+        if (!zeroFillFile(m_diskFile.getFd(), actualSize, m_size - actualSize)) {
             MMKVError("fail to zeroFile [%s] to size %zu", m_diskFile.getUTF8Path().c_str(), m_size);
             m_size = oldSize;
             if (needMMapOnFailure) {

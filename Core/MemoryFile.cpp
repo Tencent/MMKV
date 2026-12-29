@@ -185,28 +185,35 @@ bool MemoryFile::truncate(size_t size, FileLock *fileLock) {
 #    endif // MMKV_ANDROID
 
     auto oldSize = m_size;
+    // another process might have made the file larger than we know, don't cut it when we need more space, also if we fail
+    size_t actualSize = oldSize;
+    mmkv::getFileSize(m_diskFile.m_fd, actualSize);
+    if (size > oldSize) {
+        size = std::max(size, actualSize);
+    }
     m_size = size;
     // round up to (n * pagesize)
     if (m_size < DEFAULT_MMAP_SIZE || (m_size % DEFAULT_MMAP_SIZE != 0)) {
         m_size = ((m_size / DEFAULT_MMAP_SIZE) + 1) * DEFAULT_MMAP_SIZE;
     }
 
-    if (::ftruncate(m_diskFile.m_fd, static_cast<off_t>(m_size)) != 0) {
+    if (m_size < actualSize && ::ftruncate(m_diskFile.m_fd, static_cast<off_t>(m_size)) != 0) {
         MMKVError("fail to truncate [%s] to size %zu, %s", m_diskFile.m_path.c_str(), m_size, strerror(errno));
         m_size = oldSize;
         return false;
     }
-    if (m_size > oldSize) {
-        if (!zeroFillFile(m_diskFile.m_fd, oldSize, m_size - oldSize)) {
+    // writing the zeros makes the file larger, so there are no holes even if we get killed
+    if (m_size > actualSize) {
+        if (!zeroFillFile(m_diskFile.m_fd, actualSize, m_size - actualSize)) {
             MMKVError("fail to zeroFile [%s] to size %zu, %s", m_diskFile.m_path.c_str(), m_size, strerror(errno));
             m_size = oldSize;
 
             // redo ftruncate to its previous size
-            int status = ::ftruncate(m_diskFile.m_fd, static_cast<off_t>(m_size));
+            int status = ::ftruncate(m_diskFile.m_fd, static_cast<off_t>(actualSize));
             if (status != 0) {
-                MMKVError("failed to truncate back [%s] to size %zu, %s", m_diskFile.m_path.c_str(), m_size, strerror(errno));
+                MMKVError("failed to truncate back [%s] to size %zu, %s", m_diskFile.m_path.c_str(), actualSize, strerror(errno));
             } else {
-                MMKVError("success to truncate [%s] back to size %zu", m_diskFile.m_path.c_str(), m_size);
+                MMKVError("success to truncate [%s] back to size %zu", m_diskFile.m_path.c_str(), actualSize);
                 MMKVError("after truncate, file size = %zu", getActualFileSize());
             }
 
@@ -424,7 +431,8 @@ bool zeroFillFile(int fd, size_t startPos, size_t size) {
         return false;
     }
 
-    static const char zeros[4096] = {};
+    // large, because other processes might be waiting, and not const, so that it takes no space in the binary
+    static char zeros[64 * 1024] = {};
     while (size > 0) {
         auto chunkSize = std::min(size, sizeof(zeros));
         auto written = write(fd, zeros, chunkSize);

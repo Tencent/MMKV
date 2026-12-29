@@ -34,10 +34,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME TestKeyExpiration COMMAND TestKeyExpiration)
 endif()
 
-# This regression uses GNU-compatible linker wrapping of flock().
+# This regression uses GNU-compatible linker wrapping of flock(), ftruncate(), write() and sendfile().
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(TestFirstOpen TestFirstOpen.cpp)
-    target_link_libraries(TestFirstOpen core pthread "-Wl,--wrap=flock")
+    target_link_libraries(TestFirstOpen core pthread "-Wl,--wrap=flock,--wrap=ftruncate,--wrap=write,--wrap=sendfile")
     set_target_properties(TestFirstOpen PROPERTIES CXX_STANDARD 20)
     add_test(NAME TestFirstOpen COMMAND TestFirstOpen)
 endif()
