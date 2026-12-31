@@ -151,6 +151,33 @@ static void testCompletedWritebackFastPath(bool encrypted) {
     kv->close();
 }
 
+static void testDisableAutoKeyExpireDropsExpiredKeys(bool encrypted, bool readFirst) {
+    now += 100;
+    const std::string id = std::string("disable-expire-") + (encrypted ? "enc" : "plain") + (readFirst ? "-read" : "-unread");
+    const std::string cryptKey = "expiration-test";
+    auto *kv = MMKV::mmkvWithID(id, MMKV_SINGLE_PROCESS, encrypted ? &cryptKey : nullptr);
+    require(kv != nullptr, "cannot open MMKV");
+    require(kv->enableAutoKeyExpire(), "cannot enable expiration");
+    require(kv->set("old", "session", 1), "cannot write expiring key");
+    require(kv->set("live", "other", 60), "cannot write live key");
+    now += 2;
+    std::string value;
+    if (readFirst) {
+        require(!kv->getString("session", value), "expired key readable before disabling expiration");
+    }
+    require(kv->disableAutoKeyExpire(), "cannot disable expiration");
+    require(!kv->getString("session", value), "expired key became readable after disabling expiration");
+    require(!kv->containsKey("session"), "expired key survived disabling expiration");
+    require(kv->getString("other", value) && value == "live", "live key lost when disabling expiration");
+    kv->close();
+    kv = MMKV::mmkvWithID(id, MMKV_SINGLE_PROCESS, encrypted ? &cryptKey : nullptr);
+    require(kv != nullptr, "cannot reopen MMKV");
+    require(!kv->containsKey("session"), "expired key survived closing and reopening");
+    require(!kv->getString("session", value), "expired key readable after closing and reopening");
+    require(kv->getString("other", value) && value == "live", "live key lost after closing and reopening");
+    kv->close();
+}
+
 static void testWithoutExpiration() {
     auto *kv = MMKV::mmkvWithID("no-expiration");
     require(kv != nullptr, "cannot open non-expiring MMKV");
@@ -190,8 +217,21 @@ int main() {
                 }
             }
         }
+        int disableCases = 0;
+        for (bool encrypted : {false, true}) {
+#ifdef MMKV_DISABLE_CRYPT
+            if (encrypted) {
+                continue;
+            }
+#endif
+            for (bool readFirst : {false, true}) {
+                testDisableAutoKeyExpireDropsExpiredKeys(encrypted, readFirst);
+                disableCases++;
+            }
+        }
         testWithoutExpiration();
-        std::printf("Passed %d expiration cases and non-expiring enumeration\n", cases);
+        std::printf("Passed %d expiration cases, %d disable-expiration cases and non-expiring enumeration\n", cases,
+                    disableCases);
     } catch (const std::exception &error) {
         std::fprintf(stderr, "Key expiration regression: %s\n", error.what());
         result = 1;
