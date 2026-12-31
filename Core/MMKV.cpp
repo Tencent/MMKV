@@ -1207,18 +1207,40 @@ bool MMKV::containsKey(MMKVKey_t key) {
     return raw.length() != 0;
 }
 
+// Caller holds m_lock while preparing and reading the dictionary.
+void MMKV::prepareForKeyEnumeration(bool filterExpire) {
+    if (!filterExpire) {
+        checkLoadData();
+        return;
+    }
+
+    if (isReadOnly()) {
+        SCOPED_LOCK(m_sharedProcessLock);
+        checkLoadData();
+        if (m_enableKeyExpire) {
+            filterExpiredKeys();
+        }
+        return;
+    }
+
+    if (!m_enableKeyExpire) {
+        checkLoadData();
+        if (!m_enableKeyExpire) {
+            return;
+        }
+        // Expiration was enabled on disk. Refresh again after taking the writer lock.
+    }
+
+    SCOPED_LOCK(m_exclusiveProcessLock);
+    checkLoadData();
+    if (m_enableKeyExpire) {
+        fullWriteback(nullptr, true);
+    }
+}
+
 size_t MMKV::count(bool filterExpire) {
     SCOPED_LOCK(m_lock);
-    checkLoadData();
-
-    if (mmkv_unlikely(filterExpire && m_enableKeyExpire)) {
-        if (isReadOnly()) {
-            filterExpiredKeys();
-        } else {
-            SCOPED_LOCK(m_exclusiveProcessLock);
-            fullWriteback(nullptr, true);
-        }
-    }
+    prepareForKeyEnumeration(filterExpire);
 
     if (m_crypter) {
         return m_dicCrypt->size();
@@ -1258,16 +1280,7 @@ bool MMKV::removeValueForKey(MMKVKey_t key) {
 
 vector<string> MMKV::allKeys(bool filterExpire) {
     SCOPED_LOCK(m_lock);
-    checkLoadData();
-
-    if (mmkv_unlikely(filterExpire && m_enableKeyExpire)) {
-        if (isReadOnly()) {
-            filterExpiredKeys();
-        } else {
-            SCOPED_LOCK(m_exclusiveProcessLock);
-            fullWriteback(nullptr, true);
-        }
-    }
+    prepareForKeyEnumeration(filterExpire);
 
     vector<string> keys;
     if (m_crypter) {

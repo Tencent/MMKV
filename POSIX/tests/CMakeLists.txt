@@ -33,6 +33,13 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME TestTrim COMMAND TestTrim)
     set_tests_properties(TestTrim PROPERTIES TIMEOUT 60)
 
+    add_executable(TestFilteredEnumeration TestFilteredEnumeration.cpp)
+    target_compile_definitions(TestFilteredEnumeration PRIVATE FORCE_POSIX)
+    target_link_libraries(TestFilteredEnumeration core pthread ${CMAKE_DL_LIBS})
+    set_target_properties(TestFilteredEnumeration PROPERTIES CXX_STANDARD 20)
+    add_test(NAME TestFilteredEnumeration COMMAND TestFilteredEnumeration)
+    set_tests_properties(TestFilteredEnumeration PROPERTIES TIMEOUT 60)
+
     add_executable(TestFirstOpen TestFirstOpen.cpp)
     target_compile_definitions(TestFirstOpen PRIVATE FORCE_POSIX)
     target_include_directories(TestFirstOpen PRIVATE ../../Core)

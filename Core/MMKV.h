@@ -296,6 +296,7 @@ class MMKV_EXPORT MMKV {
     static uint32_t getCurrentTimeInSecond();
     static uint32_t safeExpirationPlusCurrentTime(uint32_t expireDuration);
     mmkv::MMBuffer getDataWithoutMTimeForKey(MMKVKey_t key);
+    void prepareForKeyEnumeration(bool filterExpire);
     size_t filterExpiredKeys();
 
     void shared_lock();

@@ -464,30 +464,25 @@ MMKV::overrideDataWithKey(const MMBuffer &data, MMKVKey_t key, const KeyValueHol
 }
 #    endif
 
-NSArray *MMKV::allKeysObjC(bool filterExpire) {
-    SCOPED_LOCK(m_lock);
-    checkLoadData();
-
-    if (mmkv_unlikely(filterExpire && m_enableKeyExpire)) {
-        if (isReadOnly()) {
-            filterExpiredKeys();
-        } else {
-            SCOPED_LOCK(m_exclusiveProcessLock);
-            fullWriteback(nullptr, true);
-        }
-    }
-
+static NSArray *snapshotDictionaryKeys(const MMKVMap *dic, const MMKVMapCrypt *dicCrypt) {
     NSMutableArray *keys = [NSMutableArray array];
-    if (m_crypter) {
-        for (const auto &pair : *m_dicCrypt) {
+    if (dicCrypt) {
+        for (const auto &pair : *dicCrypt) {
             [keys addObject:pair.first];
         }
     } else {
-        for (const auto &pair : *m_dic) {
+        for (const auto &pair : *dic) {
             [keys addObject:pair.first];
         }
     }
     return keys;
+}
+
+NSArray *MMKV::allKeysObjC(bool filterExpire) {
+    SCOPED_LOCK(m_lock);
+    prepareForKeyEnumeration(filterExpire);
+
+    return snapshotDictionaryKeys(m_crypter ? nullptr : m_dic, m_crypter ? m_dicCrypt : nullptr);
 }
 
 std::vector<std::string> MMKV::allKeys(bool filterExpire) {
@@ -568,14 +563,14 @@ void MMKV::enumerateKeys(EnumerateBlock block, bool filterExpire) {
         return;
     }
     SCOPED_LOCK(m_lock);
-    checkLoadData();
+    prepareForKeyEnumeration(filterExpire);
 
     MMKVInfo("enumerate [%s] begin", m_mmapID.c_str());
     if (m_enableKeyExpire) {
         // A callback can remove expired entries just by reading them. Snapshot
         // and retain the keys so both iteration and callback key lifetimes stay valid.
         @autoreleasepool {
-            auto keys = allKeysObjC(filterExpire);
+            auto keys = snapshotDictionaryKeys(m_crypter ? nullptr : m_dic, m_crypter ? m_dicCrypt : nullptr);
             for (NSString *key in keys) {
                 BOOL stop = NO;
                 block(key, &stop);
