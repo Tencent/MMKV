@@ -282,6 +282,11 @@ int main(int argc, char **argv) {
     const char *base = argc == 2 ? argv[1] : std::getenv("TMPDIR");
     std::string directory = std::string(base && *base ? base : "/tmp") + "/mmkv-remove-storage.XXXXXX";
     require(mkdtemp(directory.data()) != nullptr, "cannot create owned scratch directory");
+    // MMKV resolves its root, and the unlink hook compares full paths.
+    char *resolved = realpath(directory.c_str(), nullptr);
+    require(resolved != nullptr, "cannot resolve owned scratch directory");
+    directory = resolved;
+    std::free(resolved);
     bool passed = runScenario(normalDeletion, directory);
     passed = runScenario(writerOrdering, directory) && passed;
     passed = runScenario(crossProcessExclusion, directory) && passed;
