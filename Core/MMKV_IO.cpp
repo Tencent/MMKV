@@ -1745,6 +1745,7 @@ void MMKV::trim() {
         return;
     }
 
+    const auto sequenceBeforeWriteback = m_metaInfo->m_sequence;
     if (!fullWriteback()) {
         return;
     }
@@ -1761,6 +1762,11 @@ void MMKV::trim() {
 
     MMKVInfo("trimming %s from %zu to %zu, actualSize %zu", m_mmapID.c_str(), oldSize, fileSize, m_actualSize);
 
+    // A previous compaction can make fullWriteback() a no-op. Peers still need to remap after the shrink.
+    if (m_metaInfo->m_sequence == sequenceBeforeWriteback &&
+        !writeActualSize(m_actualSize, m_crcDigest, nullptr, IncreaseSequence)) {
+        return;
+    }
     if (!m_file->truncate(fileSize)) {
         syncOutputAfterTruncateFailure();
         return;
@@ -1802,10 +1808,7 @@ void MMKV::clearAll(bool keepSpace) {
     }
 #endif
 
-    if (!keepSpace) {
-        m_file->truncate(m_expectedCapacity);
-    }
-
+    // Peers must remap even if we exit right after the shrink.
 #ifndef MMKV_DISABLE_CRYPT
     if (m_crypter) {
         m_crypter->resetIV(newIV, sizeof(newIV));
@@ -1814,6 +1817,10 @@ void MMKV::clearAll(bool keepSpace) {
 #else
     writeActualSize(0, 0, nullptr, IncreaseSequence);
 #endif
+
+    if (!keepSpace) {
+        m_file->truncate(m_expectedCapacity);
+    }
 
     m_metaFile->msync(MMKV_SYNC);
 
