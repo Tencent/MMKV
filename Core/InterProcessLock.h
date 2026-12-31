@@ -73,6 +73,8 @@ public:
 #    endif     // MMKV_WIN32
     ~FileLock();
 
+    bool isExclusive() const { return m_exclusiveLockCount != 0; }
+
     bool lock(LockType lockType);
 
     bool try_lock(LockType lockType, bool *tryAgain);
@@ -81,6 +83,9 @@ public:
 
     // unlock all and destroy file lock
     void destroyAndUnLock();
+
+    // Update the underlying handle after a file reopen and re-acquire any held lock.
+    bool rebind(MMKVFileHandle_t newFd, bool wait = true);
 
     // just forbid it for possibly misuse
     explicit FileLock(const FileLock &other) = delete;

@@ -68,7 +68,18 @@ MMKV_NAMESPACE_BEGIN
 
 void MMKV::loadFromFile() {
     m_needRotateIVOnFirstWrite = false;
-    loadMetaInfoAndCheck();
+    const bool canRecover = !isMultiProcess() || isReadOnly() || m_fileLock->isExclusive();
+    bool needsExclusiveLock = false;
+    loadMetaInfoAndCheck(canRecover, &needsExclusiveLock);
+    if (needsExclusiveLock) {
+        SCOPED_LOCK(m_exclusiveProcessLock);
+        if (!m_fileLock->isExclusive()) {
+            m_needLoadFromFile = true;
+            return;
+        }
+        this->loadFromFile();
+        return;
+    }
 #ifndef MMKV_DISABLE_CRYPT
     if (m_crypter) {
         if (m_metaInfo->m_version >= MMKVVersionRandomIV) {
@@ -83,6 +94,7 @@ void MMKV::loadFromFile() {
         // because we have lazy load
         auto actualFileSize = m_file->getActualFileSize();
         if (actualFileSize != m_file->getFileSize()) {
+            m_file->clearMemoryCache();
             m_file->reloadFromFile(m_expectedCapacity);
         }
     }
@@ -91,7 +103,22 @@ void MMKV::loadFromFile() {
     } else {
         // error checking
         bool loadFromFile = false, needFullWriteback = false;
-        checkDataValid(loadFromFile, needFullWriteback);
+        checkDataValid(loadFromFile, needFullWriteback, canRecover);
+        const bool isEmptyInitialized = loadFromFile && m_actualSize == 0 &&
+                                        m_metaInfo->m_version >= MMKVVersionFlag &&
+                                        m_metaInfo->m_version < MMKVVersionHolder;
+        if (!canRecover && (!loadFromFile || (m_actualSize == 0 && !isEmptyInitialized) ||
+                            (m_crypter && m_metaInfo->m_version < MMKVVersionRandomIV))) {
+            // Initialization and recovery can write. An upgrade may let a writer or restore run,
+            // so re-read both the mapping and its contents before deciding what to persist.
+            SCOPED_LOCK(m_exclusiveProcessLock);
+            if (!m_fileLock->isExclusive()) {
+                m_needLoadFromFile = true;
+                return;
+            }
+            this->loadFromFile();
+            return;
+        }
         auto fileSize = m_file->getFileSize();
         MMKVInfo("loading [%s] with %zu actual size, file size %zu, InterProcess %d, meta info "
                  "version:%u",
@@ -142,11 +169,9 @@ void MMKV::loadFromFile() {
 #endif
         } else {
             // file not valid or empty, discard everything
-            SCOPED_LOCK(m_exclusiveProcessLock);
-
             auto dataOffset = std::min<size_t>(fileSize, Fixed32Size);
             m_output = new CodedOutputData(ptr + dataOffset, fileSize - dataOffset);
-            if (isReadOnly()) {
+            if (isReadOnly() || isEmptyInitialized) {
                 // do nothing
             } else if (m_actualSize > 0) {
                 writeActualSize(0, 0, nullptr, IncreaseSequence);
@@ -228,48 +253,93 @@ static bool deleteOrRenameFile(const MMKVPath_t &src) {
     return true;
 }
 
-bool MMKV::checkFileHasDiskError() {
+void MMKV::rebindMetaFileLocks() {
+    auto fd = m_metaFile->isFileValid() ? m_metaFile->getFd() : MMKVFileHandleInvalidValue;
+    auto rebind = [&](FileLock *lock, const char *name, bool wait = true) {
+        // an invalid meta file is reported by the caller
+        if (!lock->rebind(fd, wait) && fd != MMKVFileHandleInvalidValue) {
+            MMKVWarning("[%s] fail to re-acquire the %s lock on the reopened meta file", m_mmapID.c_str(), name);
+        }
+    };
+#ifdef MMKV_ANDROID
+    if (!isAshmem()) {
+        if (isMultiProcess()) {
+            rebind(m_fileLock, "process");
+        } else {
+            rebind(m_fileLock, "process", false);
+        }
+#    ifndef MMKV_OHOS
+        if (m_fileModeLock) {
+            rebind(m_fileModeLock, "process mode", false);
+        }
+#    endif
+        if (m_fileMigrationLock) {
+            rebind(m_fileMigrationLock, "migration", false);
+        }
+    }
+#else
+    if (isMultiProcess()) {
+        rebind(m_fileLock, "process");
+    }
+#endif
+}
+
+bool MMKV::checkFileHasDiskError(bool canRecover, bool *needsExclusiveLock) {
     if (isReadOnly()) {
         return false;
     }
     if (m_isSecondLoad) {
         return false;
     }
-    m_isSecondLoad = true;
 
     bool needReportReadFail = false;
     if (isDiskOfMMAPFileCorrupted(m_metaFile, needReportReadFail)) {
+        // Replacing the meta file drops the lock on the old descriptor, so immediately
+        // rebind to the reopened descriptor and re-acquire any held lock.
         m_metaFile->clearMemoryCache();
         deleteOrRenameFile(m_metaFile->getPath());
         m_metaFile->reloadFromFile();
+        rebindMetaFileLocks();
     }
 
     if (!m_file->isFileValid()) {
         m_file->reloadFromFile(m_expectedCapacity);
     }
     if (!m_file->isFileValid()) {
+        m_isSecondLoad = true;
         MMKVError("file [%s] not valid", m_file->getPath().c_str());
         return false;
     }
     if (isDiskOfMMAPFileCorrupted(m_file, needReportReadFail)) {
+        if (!canRecover) {
+            if (needsExclusiveLock) {
+                *needsExclusiveLock = true;
+            }
+            return needReportReadFail;
+        }
         m_file->clearMemoryCache();
         deleteOrRenameFile(m_file->getPath());
         m_file->reloadFromFile(m_expectedCapacity);
     }
+    m_isSecondLoad = true;
     return needReportReadFail;
 }
 
-void MMKV::loadMetaInfoAndCheck() {
+void MMKV::loadMetaInfoAndCheck(bool canRecover, bool *needsExclusiveLock) {
     if (!m_metaFile->isFileValid()) {
         m_metaFile->reloadFromFile();
+        rebindMetaFileLocks();
     }
     if (!m_metaFile->isFileValid()) {
         MMKVError("file [%s] not valid", m_metaFile->getPath().c_str());
         return;
     }
 
-    if (checkFileHasDiskError()) {
+    if (checkFileHasDiskError(canRecover, needsExclusiveLock)) {
         // let user know?
+    }
+    if (needsExclusiveLock && *needsExclusiveLock) {
+        return;
     }
 
     // check again, the meta file might get reloaded
@@ -289,6 +359,12 @@ void MMKV::loadMetaInfoAndCheck() {
 
     // the meta file is in specious status
     if (m_metaInfo->m_version >= MMKVVersionHolder) {
+        if (!canRecover) {
+            if (needsExclusiveLock) {
+                *needsExclusiveLock = true;
+            }
+            return;
+        }
         MMKVWarning("meta file [%s] in specious state, version %u, flags 0x%llx", m_mmapID.c_str(),
                     m_metaInfo->m_version, m_metaInfo->m_flags);
 
@@ -306,16 +382,25 @@ void MMKV::loadMetaInfoAndCheck() {
         MMKVInfo("meta file [%s] has flag [%llu]", m_mmapID.c_str(), m_metaInfo->m_flags);
     } else {
         if (m_metaInfo->m_flags != 0) {
+            if (!canRecover) {
+                if (needsExclusiveLock) {
+                    *needsExclusiveLock = true;
+                }
+                return;
+            }
             m_metaInfo->m_flags = 0;
             m_metaInfo->write(m_metaFile->getMemory());
         }
     }
 }
 
-void MMKV::checkDataValid(bool &loadFromFile, bool &needFullWriteback) {
+void MMKV::checkDataValid(bool &loadFromFile, bool &needFullWriteback, bool canRecover) {
     // try auto recover from last confirmed location
     auto fileSize = m_file->getFileSize();
     if (fileSize < Fixed32Size) {
+        if (!canRecover) {
+            return;
+        }
         MMKVError("check [%s] error: file size %zu is too small", m_mmapID.c_str(), fileSize);
         auto strategic = onMMKVFileLengthError(m_mmapID);
         strategic = m_recoverStrategic.has_value() ? m_recoverStrategic.value() : strategic;
@@ -367,7 +452,7 @@ void MMKV::checkDataValid(bool &loadFromFile, bool &needFullWriteback) {
     if (m_actualSize < fileSize && (m_actualSize + Fixed32Size) <= fileSize) {
         if (checkFileCRCValid(m_actualSize, m_metaInfo->m_crcDigest)) {
             loadFromFile = true;
-        } else {
+        } else if (canRecover) {
             checkLastConfirmedInfo();
             if (!loadFromFile) {
 
@@ -380,7 +465,7 @@ void MMKV::checkDataValid(bool &loadFromFile, bool &needFullWriteback) {
                 MMKVInfo("recover strategic for [%s] is %d", m_mmapID.c_str(), strategic);
             }
         }
-    } else {
+    } else if (canRecover) {
         MMKVError("check [%s] error: %zu size in total, file size is %zu", m_mmapID.c_str(), m_actualSize, fileSize);
 
         checkLastConfirmedInfo();

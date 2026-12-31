@@ -206,14 +206,16 @@ class MMKV_EXPORT MMKV {
 // the disk corruption detection is tested in iOS/Win32, but not Android
 // let's assume what works for iOS also works on Android for they are all POSIX
     bool m_isSecondLoad = false;
-    bool checkFileHasDiskError();
+    bool checkFileHasDiskError(bool canRecover = true, bool *needsExclusiveLock = nullptr);
 //#else
 //    bool checkFileHasDiskError() { return false; }
 //#endif
 
-    void loadMetaInfoAndCheck();
+    void rebindMetaFileLocks();
 
-    void checkDataValid(bool &loadFromFile, bool &needFullWriteback);
+    void loadMetaInfoAndCheck(bool canRecover = true, bool *needsExclusiveLock = nullptr);
+
+    void checkDataValid(bool &loadFromFile, bool &needFullWriteback, bool canRecover);
 
     void checkLoadData();
 

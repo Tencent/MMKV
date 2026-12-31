@@ -52,8 +52,8 @@ MMKV::MMKV(const string &mmapID, const MMKVConfig &config)
     , m_dic(nullptr)
     , m_dicCrypt(nullptr)
     , m_expectedCapacity(std::max<size_t>(DEFAULT_MMAP_SIZE, roundUp<size_t>(config.expectedCapacity, DEFAULT_MMAP_SIZE)))
-    , m_file(new MemoryFile(m_path, isAshmem() ? MMFILE_TYPE_ASHMEM : MMFILE_TYPE_FILE, m_expectedCapacity, isReadOnly(), !isAshmem()))
-    , m_metaFile(new MemoryFile(m_crcPath, m_file->m_fileType, DEFAULT_MMAP_SIZE, isReadOnly()))
+    , m_file(nullptr)
+    , m_metaFile(new MemoryFile(m_crcPath, isAshmem() ? MMFILE_TYPE_ASHMEM : MMFILE_TYPE_FILE, DEFAULT_MMAP_SIZE, isReadOnly()))
     , m_metaInfo(new MMKVMetaInfo())
     , m_crypter(nullptr)
     , m_lock(new ThreadLock())
@@ -102,6 +102,11 @@ MMKV::MMKV(const string &mmapID, const MMKVConfig &config)
 
     m_sharedProcessLock->m_enable = isMultiProcess();
     m_exclusiveProcessLock->m_enable = isMultiProcess();
+    {
+        // Opening can grow and zero-fill the data file. Exclude writers and restorers.
+        SCOPED_LOCK(m_sharedProcessLock);
+        m_file = new MemoryFile(m_path, m_metaFile->m_fileType, m_expectedCapacity, isReadOnly(), !isAshmem());
+    }
 
     m_recoverStrategic = config.recover;
     m_itemSizeLimit = config.itemSizeLimit;

@@ -208,4 +208,26 @@ void FileLock::destroyAndUnLock() {
     m_fd = MMKVFileHandleInvalidValue;
 }
 
+bool FileLock::rebind(MMKVFileHandle_t newFd, bool wait) {
+    m_fd = newFd;
+    if (!isFileLockValid()) {
+        m_sharedLockCount = 0;
+        m_exclusiveLockCount = 0;
+        return false;
+    }
+    if (m_exclusiveLockCount > 0) {
+        if (!platformLock(ExclusiveLockType, wait, false, nullptr)) {
+            m_sharedLockCount = 0;
+            m_exclusiveLockCount = 0;
+            return false;
+        }
+    } else if (m_sharedLockCount > 0) {
+        if (!platformLock(SharedLockType, wait, false, nullptr)) {
+            m_sharedLockCount = 0;
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace mmkv

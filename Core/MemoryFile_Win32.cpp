@@ -128,6 +128,14 @@ bool MemoryFile::truncate(size_t size, FileLock *fileLock) {
     }
 
     auto oldSize = m_size;
+    size_t diskSize = oldSize;
+    if (m_ptr && size > oldSize) {
+        // A peer can reserve capacity without changing the logical contents.
+        if (!mmkv::getFileSize(m_diskFile.getFd(), diskSize)) {
+            return false;
+        }
+        size = std::max(size, diskSize);
+    }
     m_size = size;
     // round up to (n * pagesize)
     if (m_size < DEFAULT_MMAP_SIZE || (m_size % DEFAULT_MMAP_SIZE != 0)) {
@@ -149,7 +157,9 @@ bool MemoryFile::truncate(size_t size, FileLock *fileLock) {
         m_fileMapping = nullptr;
     }
 
-    if (!ftruncate(m_diskFile.getFd(), m_size)) {
+    // Peers trust the file size as allocated space, so publish new capacity only as the
+    // zero-fill allocates it. Otherwise exiting partway leaves them an unallocated tail.
+    if (m_size < diskSize && !ftruncate(m_diskFile.getFd(), m_size)) {
         MMKVError("fail to truncate [%s] to size %zu, error %d", m_diskFile.getUTF8Path().c_str(), m_size,
                   GetLastError());
         m_size = oldSize;
@@ -158,9 +168,12 @@ bool MemoryFile::truncate(size_t size, FileLock *fileLock) {
         }
         return false;
     }
-    if (m_size > oldSize) {
-        if (!zeroFillFile(m_diskFile.getFd(), oldSize, m_size - oldSize)) {
+    if (m_size > diskSize) {
+        if (!zeroFillFile(m_diskFile.getFd(), diskSize, m_size - diskSize)) {
             MMKVError("fail to zeroFile [%s] to size %zu", m_diskFile.getUTF8Path().c_str(), m_size);
+            if (!ftruncate(m_diskFile.getFd(), diskSize)) {
+                MMKVError("failed to restore [%s] to size %zu", m_diskFile.getUTF8Path().c_str(), diskSize);
+            }
             m_size = oldSize;
             if (needMMapOnFailure) {
                 mmapOrCleanup(fileLock);
@@ -233,19 +246,26 @@ void MemoryFile::reloadFromFile(size_t expectedCapacity) {
         InterProcessLock lock(&fileLock, SharedLockType);
         SCOPED_LOCK(&lock);
 
-        mmkv::getFileSize(m_diskFile.getFd(), m_size);
+        if (!mmkv::getFileSize(m_diskFile.getFd(), m_size)) {
+            return;
+        }
         size_t expectedSize = std::max<size_t>(DEFAULT_MMAP_SIZE, roundUp<size_t>(expectedCapacity, DEFAULT_MMAP_SIZE));
         // round up to (n * pagesize)
         if (!m_readOnly && (m_size < expectedSize || (m_size % DEFAULT_MMAP_SIZE != 0))) {
             InterProcessLock exclusiveLock(&fileLock, ExclusiveLockType);
             SCOPED_LOCK(&exclusiveLock);
 
-            size_t roundSize = ((m_size / DEFAULT_MMAP_SIZE) + 1) * DEFAULT_MMAP_SIZE;;
-            roundSize = std::max<size_t>(expectedSize, roundSize);
-            truncate(roundSize, &fileLock);
-        } else {
-            mmapOrCleanup(&fileLock);
+            // Upgrading may release the shared lock while another opener grows the file.
+            if (!mmkv::getFileSize(m_diskFile.getFd(), m_size)) {
+                return;
+            }
+            auto target = std::max(expectedSize, roundUp(m_size, DEFAULT_MMAP_SIZE));
+            if (target > m_size) {
+                truncate(target, &fileLock);
+                return;
+            }
         }
+        mmapOrCleanup(&fileLock);
     }
 }
 
@@ -422,7 +442,8 @@ bool zeroFillFile(MMKVFileHandle_t file, size_t startPos, size_t size) {
         return false;
     }
 
-    static const char zeros[4096] = {};
+    // Each write extends the file, so keep them few. Not const: stays in .bss, out of the binary.
+    static char zeros[64 * 1024];
     while (size > 0) {
         auto requestSize = size > sizeof(zeros) ? static_cast<DWORD>(sizeof(zeros)) : static_cast<DWORD>(size);
         DWORD bytesWritten = 0;

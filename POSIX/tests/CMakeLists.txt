@@ -24,6 +24,14 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(TestNameSpace core pthread)
     set_target_properties(TestNameSpace PROPERTIES CXX_STANDARD 20)
     add_test(NAME TestNameSpace COMMAND TestNameSpace)
+
+    add_executable(TestFirstOpen TestFirstOpen.cpp)
+    target_compile_definitions(TestFirstOpen PRIVATE FORCE_POSIX)
+    target_include_directories(TestFirstOpen PRIVATE ../../Core)
+    target_link_libraries(TestFirstOpen core pthread ${CMAKE_DL_LIBS})
+    set_target_properties(TestFirstOpen PROPERTIES CXX_STANDARD 20)
+    add_test(NAME TestFirstOpen COMMAND TestFirstOpen)
+    set_tests_properties(TestFirstOpen PROPERTIES TIMEOUT 30)
 endif()
 
 # This regression uses GNU-compatible linker wrapping of time().

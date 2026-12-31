@@ -88,7 +88,7 @@ MMKV::MMKV(const string &mmapID, const MMKVConfig &config)
     , m_dic(nullptr)
     , m_dicCrypt(nullptr)
     , m_expectedCapacity(std::max<size_t>(DEFAULT_MMAP_SIZE, roundUp<size_t>(config.expectedCapacity, DEFAULT_MMAP_SIZE)))
-    , m_file(new MemoryFile(m_path, m_expectedCapacity, isReadOnly(), true))
+    , m_file(nullptr)
     , m_metaFile(new MemoryFile(m_crcPath, 0, isReadOnly(), !isMultiProcess()))
     , m_metaInfo(new MMKVMetaInfo())
     , m_crypter(nullptr)
@@ -120,6 +120,11 @@ MMKV::MMKV(const string &mmapID, const MMKVConfig &config)
     m_lock->initialize();
     m_sharedProcessLock->m_enable = isMultiProcess();
     m_exclusiveProcessLock->m_enable = isMultiProcess();
+    {
+        // Opening can grow and zero-fill the data file. Exclude writers and restorers.
+        SCOPED_LOCK(m_sharedProcessLock);
+        m_file = new MemoryFile(m_path, m_expectedCapacity, isReadOnly(), true);
+    }
 
     m_recoverStrategic = config.recover;
     m_itemSizeLimit = config.itemSizeLimit;
